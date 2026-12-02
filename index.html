@@ -557,10 +557,13 @@ function storageCard(S) {
   if (!S) return null;
   const used = n0(S.dbBytes), limit = n0(S.limitBytes) || 500 * 1048576, share = used / limit;
   const mb = (b) => `${(n0(b) / 1048576).toFixed(1)} MB`;
-  return wideCard("Database", "Supabase's free plan holds 500 MB. Heartbeats older than 45 days are deleted every night; in-game, `telemetry 25` keeps a quarter of them.",
+  // (Used counts Supabase's own system tables too, ~11 MB that never grows -
+  // the Events figure is the game's own data. The user, Dec 1: "it's only me
+  // and it's 2%")
+  return wideCard("Database", "Supabase's free plan holds 500 MB; about 11 MB of it is Supabase's own system and doesn't grow - only Events does. Heartbeats older than 45 days are deleted every night; in-game, `telemetry 25` keeps a quarter of them.",
     el("div", { class: "stat-row" },
-      el("div", {}, el("span", { text: "Used" }), el("b", { style: "font-size:22px", text: `${mb(used)} of 500 MB` })),
-      el("div", {}, el("span", { text: "Events" }), el("b", { style: "font-size:22px", text: `${short(S.rows)} rows · ${mb(S.eventsBytes)}` })),
+      el("div", {}, el("span", { text: "Events (the game's data)" }), el("b", { style: "font-size:22px", text: `${short(Math.max(0, n0(S.rows)))} rows · ${mb(S.eventsBytes)}` })),
+      el("div", {}, el("span", { text: "Whole database" }), el("b", { style: "font-size:22px", text: `${mb(used)} of 500 MB` })),
       el("div", {}, el("span", { text: "Status" }), el("span", { class: `pill ${share > 0.8 ? "bad" : share > 0.5 ? "warn" : "good"}`, text: `${Math.round(share * 100)}% full` }))),
     el("div", { class: "meter", style: "height:12px;margin-top:10px" }, el("b", { style: `width:${Math.max(1, Math.min(100, share * 100))}%` })));
 }
