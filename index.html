@@ -1,0 +1,1069 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AR Analytics</title>
+<!--
+  Anime Rarities' own analytics (Server/Services/TelemetryService -> Supabase).
+  Open this file in a browser and sign in with your Supabase dashboard user
+  (Authentication > Users; public sign-ups are off). The key below is the
+  project's PUBLISHABLE key: on its own it reads nothing - every number comes
+  from dash_* functions only a signed-in user may call.
+  ?demo shows example numbers (to check the layout without signing in).
+  Look: "night glass" (the user's reference, Dec 1) - a starry sky, one frosted
+  pane, blue glass cards. Player names and headshots come from Roblox through
+  roproxy (the proxy the game already uses), cached in this browser.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<style>
+  /* NIGHT GLASS (Dec 1, the user's reference): a starry sky over mountains,
+     the whole dashboard one frosted pane floating on it, blue glass cards,
+     round glowing nav icons. One deliberate dark theme; every colour is set here. */
+  :root {
+    color-scheme: dark;
+    --sky: #0a1330;
+    --frame: rgba(16, 24, 56, 0.52);
+    --side: rgba(8, 13, 34, 0.42);
+    --card-a: rgba(44, 60, 120, 0.34);
+    --card-b: rgba(18, 26, 62, 0.46);
+    --chip: rgba(8, 13, 34, 0.55);
+    --panel-hi: rgba(255, 255, 255, 0.05);
+    --line: rgba(255, 255, 255, 0.085);
+    --line-2: rgba(255, 255, 255, 0.14);
+    --ink: #eef1ff;
+    --ink-2: #b9c2e6;
+    --muted: #8590b8;
+    --blue: #5b7cff;
+    --blue-2: #8fb0ff;
+    --blue-deep: #2a46e0;
+    --cyan: #5fd0ff;
+    --accent-soft: rgba(91, 124, 255, 0.16);
+    --good: #3ddc84;
+    --warn: #ffb648;
+    --bad: #ff5f6d;
+    --font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --r: 24px;
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body { margin: 0; color: var(--ink); font: 14px/1.5 var(--font); background: var(--sky); -webkit-font-smoothing: antialiased; }
+
+  /* ── The sky ── */
+  .sky { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+    background:
+      radial-gradient(120% 60% at 70% 8%, rgba(70, 96, 200, 0.35), transparent 60%),
+      linear-gradient(180deg, #070d26 0%, #0e1a44 38%, #18295e 62%, #2b3463 74%, #6a5368 84%, #c08566 90%, #2a2436 96%, #0c0f1d 100%); }
+  .sky canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .sky .band { position: absolute; inset: -20% -10%; background: linear-gradient(120deg, transparent 38%, rgba(160, 180, 255, 0.07) 47%, rgba(210, 220, 255, 0.1) 50%, rgba(160, 180, 255, 0.06) 54%, transparent 62%); filter: blur(18px); }
+  .sky svg { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 26vh; }
+  #app { position: relative; z-index: 1; }
+
+  /* ── The pane ── */
+  .frame { position: relative; display: grid; grid-template-columns: 236px minmax(0, 1fr); margin: 28px; min-height: calc(100vh - 56px);
+    background: var(--frame); border: 1px solid var(--line); border-radius: 40px;
+    backdrop-filter: blur(26px) saturate(135%); -webkit-backdrop-filter: blur(26px) saturate(135%);
+    box-shadow: 0 40px 120px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+  aside { background: var(--side); border-right: 1px solid var(--line); border-radius: 40px 0 0 40px; padding: 30px 22px; }
+  .aside-in { position: sticky; top: 28px; display: flex; flex-direction: column; gap: 30px; min-height: calc(100vh - 116px); }
+  .brand { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .brand-logo { width: 100%; max-width: 184px; height: auto; display: block; filter: drop-shadow(0 6px 18px rgba(55, 95, 255, 0.45)); }
+  .brand small { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.32em; text-transform: uppercase; color: var(--blue-2); padding-left: 3px; }
+  .login .brand { align-items: center; }
+  .login .brand-logo { max-width: 260px; }
+  nav { display: grid; gap: 8px; }
+  nav button { display: flex; align-items: center; gap: 13px; width: 100%; text-align: left; font: 500 14px var(--font); color: var(--ink-2);
+    background: transparent; border: 0; border-radius: 999px; padding: 3px 10px 3px 3px; cursor: pointer; transition: color .15s, background .15s; }
+  nav .ico { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; flex: none; color: var(--ink);
+    background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.06); transition: box-shadow .2s, background .2s; }
+  nav .ico svg { width: 18px; height: 18px; }
+  nav button:hover { color: var(--ink); background: rgba(255, 255, 255, 0.03); }
+  nav button[aria-current="page"] { color: #fff; font-weight: 700; }
+  nav button[aria-current="page"] .ico { border-color: rgba(150, 175, 255, 0.5);
+    background: radial-gradient(circle at 35% 28%, #8ea6ff, #3a5cf0 55%, #1d33b8);
+    box-shadow: 0 0 0 4px rgba(70, 105, 255, 0.14), 0 10px 26px rgba(55, 95, 255, 0.6); }
+  .aside-foot { margin-top: auto; display: grid; gap: 10px; }
+  .aside-foot button { display: flex; align-items: center; gap: 13px; background: none; border: 0; color: var(--ink-2); font: 500 14px var(--font); cursor: pointer; padding: 3px; border-radius: 999px; }
+  .aside-foot button:hover { color: var(--ink); }
+  .aside-foot .ico { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.06); }
+  .aside-foot .ico svg { width: 18px; height: 18px; }
+
+  main { padding: 30px 34px 56px; min-width: 0; }
+  .topbar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; margin-bottom: 34px; }
+  .crumbs { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
+  .crumbs span { display: inline-flex; align-items: center; gap: 7px; }
+  .crumbs svg { width: 15px; height: 15px; opacity: 0.8; }
+  .crumbs b { color: var(--ink); font-weight: 600; }
+  .crumbs .sep { color: var(--ink-2); }
+  .top-right { display: flex; align-items: center; gap: 10px; }
+  .round { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--chip); border: 1px solid var(--line); color: var(--ink); cursor: pointer; }
+  .round svg { width: 18px; height: 18px; }
+  .round:hover { border-color: var(--line-2); }
+  .stack { display: inline-flex; align-items: center; gap: 12px; padding: 5px 16px 5px 6px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line); color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
+  .stack .faces { display: inline-flex; }
+  .stack .faces img, .stack .faces i { width: 32px; height: 32px; border-radius: 50%; border: 2px solid #121a3e; background: #1d2a5e; margin-left: -9px; object-fit: cover; display: block; }
+  .stack .faces :first-child { margin-left: 0; }
+  .stack .more { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; margin-left: -6px; }
+  .me { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #fff;
+    background: radial-gradient(circle at 35% 30%, #ffd9a8, #ff8f6b 60%, #c85a8a); border: 2px solid rgba(255, 255, 255, 0.25); }
+
+  .hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 24px; margin-bottom: 26px; }
+  .hero h1 { margin: 0; font-size: clamp(30px, 3.4vw, 46px); line-height: 1.08; font-weight: 600; letter-spacing: -0.025em; text-wrap: balance; }
+  .hero h1 .g { background: linear-gradient(95deg, #4f73ff, #7f9dff 60%, #a9c0ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p { margin: 10px 0 0; color: var(--ink-2); font-size: 14px; max-width: 46ch; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 22px; }
+  .chip-btn { display: inline-flex; align-items: center; gap: 8px; font: 500 13px var(--font); color: var(--ink-2); background: var(--chip); border: 1px solid var(--line);
+    border-radius: 999px; padding: 9px 16px; cursor: pointer; }
+  .chip-btn:hover { color: var(--ink); border-color: var(--line-2); }
+  .chip-btn[aria-pressed="true"] { color: #fff; border-color: rgba(120, 150, 255, 0.4); background: rgba(40, 62, 150, 0.45); }
+  .chip-btn[aria-pressed="true"]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-shadow: 0 0 10px rgba(61, 220, 132, 0.8); }
+  .spacer { flex: 1; }
+  .glow-btn { font: 600 13.5px var(--font); color: var(--blue-2); background: #0b1336; border: 1px solid rgba(110, 140, 255, 0.35); border-radius: 999px; padding: 11px 24px; cursor: pointer;
+    box-shadow: 0 0 28px rgba(60, 100, 255, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+  .glow-btn:hover { color: #fff; box-shadow: 0 0 36px rgba(70, 110, 255, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+  button.btn { font: 600 13px var(--font); color: var(--ink); background: var(--chip); border: 1px solid var(--line); border-radius: 999px; padding: 9px 18px; cursor: pointer; }
+  button.btn:hover { border-color: var(--line-2); }
+  :focus-visible { outline: 2px solid var(--blue-2); outline-offset: 2px; }
+  .live-dot { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-2); }
+  .live-dot i { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+  @media (prefers-reduced-motion: no-preference) { .live-dot i { animation: pulse 2s infinite; } }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(61,220,132,.55); } 70% { box-shadow: 0 0 0 8px rgba(61,220,132,0); } 100% { box-shadow: 0 0 0 0 rgba(61,220,132,0); } }
+
+  /* ── Glass cards ── */
+  .grid { display: grid; gap: 18px; }
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-bottom: 18px; }
+  .kpis.k6 { grid-template-columns: repeat(3, 1fr); }
+  @media (min-width: 1750px) { .kpis.k6 { grid-template-columns: repeat(6, 1fr); } }
+  @media (max-width: 640px) { .kpis.k6 { grid-template-columns: repeat(2, 1fr); } }
+  .cols-2 { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+  .cols-3 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .wide { grid-column: 1 / -1; }
+  .card { position: relative; overflow: hidden; min-width: 0; border-radius: var(--r); padding: 20px 20px 16px;
+    background: linear-gradient(160deg, var(--card-a), var(--card-b)); border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 40px rgba(2, 6, 24, 0.28);
+    backdrop-filter: blur(18px) saturate(130%); -webkit-backdrop-filter: blur(18px) saturate(130%); }
+  .card > * { position: relative; }
+  /* the reference's lit rows: a blue light rising from the bottom / falling from the top */
+  .card.glow-b { background: radial-gradient(90% 70% at 50% 118%, rgba(70, 105, 255, 0.75), rgba(40, 70, 230, 0.25) 45%, transparent 72%), linear-gradient(160deg, rgba(36, 54, 140, 0.55), rgba(18, 28, 80, 0.55)); border-color: rgba(130, 155, 255, 0.28); }
+  .card.glow-t { background: radial-gradient(100% 80% at 50% -20%, rgba(150, 175, 255, 0.55), rgba(60, 95, 240, 0.25) 42%, transparent 70%), linear-gradient(160deg, var(--card-a), var(--card-b)); border-color: rgba(150, 175, 255, 0.3); }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+  .card h3 { margin: 0; font: 700 15px var(--font); color: var(--ink); letter-spacing: -0.005em; }
+  .card .note { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
+  .kpi .label { color: var(--ink-2); font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .kpi .value { font-size: 34px; font-weight: 700; letter-spacing: -0.03em; margin: 8px 0 2px; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .kpi .sub { color: var(--muted); font-size: 12px; }
+  .kpi .spark { height: 40px; margin: 8px -6px -6px; }
+  .delta { font: 700 11px var(--font); padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  .delta.up { color: var(--good); background: rgba(61, 220, 132, 0.13); }
+  .delta.down { color: var(--bad); background: rgba(255, 95, 109, 0.13); }
+  .delta.flat { color: var(--muted); background: var(--panel-hi); }
+  .chart { width: 100%; height: 260px; }
+  .chart.sm { height: 200px; }
+  .chart.lg { height: 320px; }
+
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+  td.num, th.num { text-align: right; }
+  tbody tr:hover td { background: rgba(70, 105, 255, 0.14); }
+  tbody tr:hover td:first-child { border-radius: 14px 0 0 14px; }
+  tbody tr:hover td:last-child { border-radius: 0 14px 14px 0; }
+  tr:last-child td { border-bottom: 0; }
+  .scroll { overflow-x: auto; scrollbar-width: thin; scrollbar-color: rgba(143, 176, 255, 0.35) transparent; }
+  .scroll::-webkit-scrollbar { height: 6px; }
+  .scroll::-webkit-scrollbar-track { background: transparent; }
+  .scroll::-webkit-scrollbar-thumb { background: rgba(143, 176, 255, 0.35); border-radius: 99px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 20px 0; text-align: center; }
+  .rar { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+  .rar i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+  .meter { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.07); overflow: hidden; min-width: 80px; }
+  .meter b { display: block; height: 100%; border-radius: 99px;
+    background: repeating-linear-gradient(-45deg, rgba(255,255,255,0.32) 0 3px, rgba(255,255,255,0) 3px 7px), linear-gradient(90deg, #3e5cff, #9ab4ff); }
+  .pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--panel-hi); color: var(--ink-2); }
+  .pill.bad { background: rgba(255, 95, 109, 0.15); color: var(--bad); }
+  .pill.warn { background: rgba(255, 182, 72, 0.15); color: var(--warn); }
+  .pill.good { background: rgba(61, 220, 132, 0.15); color: var(--good); }
+  .cohort td.c { text-align: center; font-weight: 700; border-radius: 8px; }
+  .demo-note { display: inline-flex; align-items: center; gap: 8px; background: rgba(91, 124, 255, 0.14); border: 1px solid rgba(120, 150, 255, 0.25); color: #d4ddff; border-radius: 999px; padding: 7px 16px; font-size: 12.5px; margin-bottom: 18px; }
+  .err { color: var(--bad); font-size: 13px; margin-top: 10px; min-height: 1.4em; }
+  a { color: var(--blue-2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* ── People ── */
+  .who { display: inline-flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .who img, .who i.face { width: 30px; height: 30px; border-radius: 50%; flex: none; object-fit: cover; background: linear-gradient(140deg, #2a3a80, #1a2456); border: 2px solid rgba(255, 255, 255, 0.14); display: block; }
+  .who b { display: block; font-weight: 700; color: var(--ink); line-height: 1.2; }
+  .who small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.2; }
+  .who:hover b { color: var(--blue-2); }
+  .profile { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
+  .profile img, .profile i.face { width: 92px; height: 92px; border-radius: 50%; object-fit: cover; display: block; background: linear-gradient(140deg, #2a3a80, #1a2456);
+    border: 3px solid rgba(160, 185, 255, 0.45); box-shadow: 0 0 0 6px rgba(70, 105, 255, 0.15), 0 14px 34px rgba(40, 80, 255, 0.45); }
+  .profile h2 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+  .profile .at { color: var(--ink-2); font-size: 14px; }
+  .profile .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .lookup { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; align-items: center; }
+  .lookup input { font: 14px var(--font); color: var(--ink); background: var(--chip); border: 1px solid var(--line); border-radius: 999px; padding: 11px 18px; min-width: 280px; }
+  .stat-row { display: flex; flex-wrap: wrap; gap: 30px; margin: 4px 0 6px; align-items: flex-end; }
+  .stat-row div > span:first-child { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+  .stat-row b { font-weight: 700; letter-spacing: -0.02em; }
+  .timeline { display: grid; max-height: 640px; overflow-y: auto; }
+  .tl { display: grid; grid-template-columns: 110px 14px 1fr auto; gap: 10px; align-items: start; padding: 10px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .tl:last-child { border-bottom: 0; }
+  .tl .when { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .tl .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 4px; box-shadow: 0 0 10px currentColor; }
+  .tl .meta { color: var(--muted); font-size: 12px; white-space: nowrap; text-align: right; }
+  button.linkish { background: none; border: 0; padding: 0; color: var(--blue-2); font: inherit; cursor: pointer; }
+  button.linkish:hover { text-decoration: underline; }
+
+  .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+  .login { width: min(400px, 100%); background: var(--frame); border: 1px solid var(--line); border-radius: 32px; padding: 34px;
+    backdrop-filter: blur(26px) saturate(135%); -webkit-backdrop-filter: blur(26px) saturate(135%); box-shadow: 0 40px 120px rgba(0, 0, 0, 0.45); }
+  .login .brand { margin-bottom: 22px; }
+  .login label { display: block; font-size: 12.5px; color: var(--ink-2); margin: 14px 0 6px; font-weight: 600; }
+  .login input { width: 100%; font: 14px var(--font); color: var(--ink); background: var(--chip); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .login button { width: 100%; margin-top: 24px; }
+
+  @media (max-width: 900px) {
+    .brand-logo { max-width: 140px; }
+    .frame { grid-template-columns: minmax(0, 1fr); margin: 10px; border-radius: 28px; }
+    aside { min-width: 0; border-radius: 28px 28px 0 0; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; }
+    .aside-in, nav { min-width: 0; }
+    .aside-in { position: static; min-height: 0; gap: 14px; }
+    nav { display: flex; overflow-x: auto; gap: 6px; padding-bottom: 4px; }
+    nav button { width: auto; white-space: nowrap; padding-right: 14px; }
+    nav .ico { width: 36px; height: 36px; }
+    .aside-foot { display: none; }
+    main { padding: 20px 16px 40px; }
+    .cols-2 { grid-template-columns: 1fr; }
+    .crumbs { display: none; }
+    .lookup input { min-width: 0; flex: 1; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// ─── Setup ──────────────────────────────────────────────────────────────────
+const SUPABASE_URL = "https://vxmwgdvrflckwriqowfl.supabase.co";
+const SUPABASE_KEY = "sb_publishable_umwfjlTR8jgKI5lploB57g_Lt5muZpE"; // publishable: reads nothing without a sign-in
+const DEMO = new URLSearchParams(location.search).has("demo");
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+
+// The game's rarity groups and colours (Shared/RarityConfig)
+const GROUPS = [["Common",5,"#b4b4b4"],["Uncommon",5,"#64dc64"],["Rare",5,"#5082ff"],["Epic",5,"#a032ff"],["Legendary",6,"#ffa500"],["Mythical",7,"#dc1e1e"],["Divine",8,"#ffd700"],["Celestial",9,"#00dcff"],["Transcendent",10,"#ff50c8"],["Inferno",10,"#ff3c00"],["Eternal",11,"#e6e6ff"],["Ascended",12,"#a0ffa0"],["Radiant",13,"#ffff96"],["Abyssal",14,"#3a4f9e"],["Primordial",15,"#c02020"],["Omega",16,"#8a3df0"],["Singularity",17,"#00ffc8"],["Omniscient",18,"#c8c8ff"],["Godlike",19,"#ffff50"],["Absolute",20,"#ffc8ff"]];
+// (Abyssal / Primordial / Omega lifted a little: the game's own shades vanish on a dark page)
+function rarityOf(idx) {
+  if (idx == null) return { name: "-", color: "#666" };
+  let i = 1;
+  for (const [name, n, color] of GROUPS) { if (idx < i + n) return { name: `${name} ${idx - i + 1}`, group: name, color }; i += n; }
+  return { name: `#${idx}`, color: "#ccc" };
+}
+const GROUP_STARTS = (() => { const out = []; let i = 1; for (const [name, n] of GROUPS) { out.push(i); i += n; } return out; })();
+// Unit rarities (summons): 1 Common .. 7 Secret, the game's colours
+const UNIT_RANKS = { 1: ["Common", "#b4b4b4"], 2: ["Uncommon", "#64dc64"], 3: ["Rare", "#5082ff"], 4: ["Epic", "#a032ff"], 5: ["Legendary", "#ffa500"], 6: ["Mythic", "#ff50c8"], 7: ["Secret", "#ff3b3b"] };
+// Devices: categorical slots 1-4, validated for a dark surface (dataviz reference palette)
+const DEVICE_COLORS = { pc: "#3987e5", phone: "#d95926", tablet: "#199e70", console: "#c98500", "?": "#6b6880" };
+const TUTORIAL = ["Roll", "Level Upgrades", "Chakra reset", "Summon", "Equip", "Cursed Energy", "Finish"];
+// A player's STAGE across the whole game (the database's stage_of): what
+// progress means here - not one layer's paths (the user, Dec 1)
+const STAGES = [["Just started", "#8590b8"], ["Chakra", "#5b7cff"], ["Cursed Energy", "#a032ff"], ["Reborn I", "#ff50c8"], ["Reborn II", "#ff7aa8"],
+  ["Reborn III", "#ff9a6b"], ["Reborn IV", "#ffc04d"], ["Reborn V", "#ffe066"], ["World 2", "#5fd0ff"]];
+function stageOf(sn) {
+  if (!sn) return 0;
+  if (sn.w === "W2") return 8;
+  if (n0(sn.rb) >= 1) return 2 + Math.min(n0(sn.rb), 5);
+  if (n0(sn.p) >= 1) return 2;
+  return n0(sn.cr) >= 1 ? 1 : 0;
+}
+
+// ─── Small helpers ──────────────────────────────────────────────────────────
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null) continue;
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else if (k === "html") e.innerHTML = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return e;
+}
+const n0 = (v) => v == null || isNaN(v) ? 0 : Number(v);
+const fmt = (v) => v == null || isNaN(v) ? "-" : Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 });
+const short = (v) => { v = n0(v); return v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e4 ? (v / 1e3).toFixed(1) + "K" : fmt(v); };
+function dur(s) {
+  if (s == null || isNaN(s)) return "-";
+  s = Math.round(Number(s));
+  if (s < 60) return `${s}s`;
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  if (h >= 48) return `${Math.round(h / 24)}d`;
+  return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+}
+const pct = (a, b) => n0(b) ? `${Math.round(100 * n0(a) / n0(b))}%` : "-";
+const ago = (iso) => dur((Date.now() - new Date(iso).getTime()) / 1000) + " ago";
+const ICON = {
+  overview: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>',
+  live: '<circle cx="12" cy="12" r="3"/><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4"/>',
+  players: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.2 3.2 0 0 1 0 6.4M21 20c0-2.6-1.5-4.8-3.8-5.6"/>',
+  progress: '<path d="M4 20 10 9l4 6 6-11"/><path d="M20 4h-4M20 4v4"/>',
+  tutorial: '<path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/>',
+  money: '<circle cx="12" cy="12" r="8"/><path d="M14.5 9.5c-.4-.9-1.4-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.6 2.5 2 2.5.9 2.5 2-1 2-2.5 2c-1.1 0-2.1-.6-2.5-1.5M12 6.5v1.5M12 16v1.5"/>',
+  gameplay: '<path d="M7 9h10a4 4 0 0 1 4 4v1.5a2.5 2.5 0 0 1-4.6 1.4L15 14H9l-1.4 1.9A2.5 2.5 0 0 1 3 14.5V13a4 4 0 0 1 4-4z"/><path d="M8 11v3M6.5 12.5h3M15.5 12h.01M17.5 13.5h.01"/>',
+  perf: '<path d="M4 15a8 8 0 1 1 16 0"/><path d="m12 15 4-5"/><path d="M4 19h16"/>',
+  sessions: '<path d="M5 6h14M5 12h14M5 18h9"/>',
+  player: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/>',
+};
+const svgIcon = (k) => el("span", { html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>` }).firstChild;
+
+// ─── Charts (ECharts, one shared look) ──────────────────────────────────────
+let charts = [];
+const AX = { axisLine: { lineStyle: { color: "rgba(255,255,255,0.12)" } }, axisTick: { show: false },
+  axisLabel: { color: "#8590b8", fontFamily: "Plus Jakarta Sans, system-ui, sans-serif", fontSize: 11 }, splitLine: { lineStyle: { color: "rgba(255,255,255,0.06)", type: "dashed" } } };
+const TIP = { backgroundColor: "rgba(12,18,48,0.96)", borderColor: "rgba(255,255,255,0.1)", borderWidth: 1, padding: [8, 12],
+  textStyle: { color: "#eef1ff", fontFamily: "Plus Jakarta Sans, system-ui, sans-serif", fontSize: 12 }, extraCssText: "border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.4);" };
+function chart(cls, option) {
+  const box = el("div", { class: `chart ${cls || ""}` });
+  requestAnimationFrame(() => {
+    if (!window.echarts || !box.isConnected) return;
+    const c = echarts.init(box, null, { renderer: "canvas" });
+    c.setOption(Object.assign({ backgroundColor: "transparent", textStyle: { fontFamily: "Plus Jakarta Sans, system-ui, sans-serif" }, animationDuration: 500 }, option));
+    charts.push(c);
+  });
+  return box;
+}
+window.addEventListener("resize", () => charts.forEach(c => c.resize()));
+const grad = (a, b) => ({ type: "linear", x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: a }, { offset: 1, color: b }] });
+const gradX = (a, b) => ({ type: "linear", x: 0, y: 0, x2: 1, y2: 0, colorStops: [{ offset: 0, color: a }, { offset: 1, color: b }] });
+function areaChart(points, { name, color = "#5b7cff", cls, fmtY = short, fmtX = (t) => t } = {}) {
+  if (!points.length) return el("div", { class: "empty", text: "No data yet." });
+  return chart(cls, {
+    grid: { left: 44, right: 28, top: 30, bottom: 26 },
+    tooltip: Object.assign({ trigger: "axis", axisPointer: { type: "line", lineStyle: { color: "rgba(255,255,255,0.25)" } },
+      valueFormatter: fmtY }, TIP),
+    xAxis: Object.assign({ type: "category", boundaryGap: false, data: points.map(p => fmtX(p[0])) }, AX, { splitLine: { show: false } }),
+    yAxis: Object.assign({ type: "value", axisLabel: Object.assign({}, AX.axisLabel, { formatter: fmtY }) }, { axisLine: { show: false }, axisTick: { show: false }, splitLine: AX.splitLine }),
+    series: [{ name, type: "line", smooth: 0.35, symbol: "circle", symbolSize: 8, showSymbol: points.length < 3,
+      lineStyle: { width: 2.5, color, shadowColor: color + "aa", shadowBlur: 14, shadowOffsetY: 4 }, itemStyle: { color, borderColor: "#121a3e", borderWidth: 2 },
+      areaStyle: { color: grad(color + "55", color + "00") }, data: points.map(p => p[1]),
+      markPoint: points.length > 2 ? { symbol: "roundRect", symbolSize: [46, 22], symbolOffset: [0, -18], itemStyle: { color, shadowColor: color + "aa", shadowBlur: 12 },
+        label: { color: "#fff", fontSize: 11, fontWeight: 700, fontFamily: "Plus Jakarta Sans, system-ui, sans-serif", formatter: (p) => fmtY(p.value) }, data: [{ type: "max" }] } : undefined }],
+  });
+}
+function barChart(cats, values, { name, colors, color = "#5b7cff", horizontal = false, cls, fmtV = fmt, labels = false } = {}) {
+  if (!cats.length) return el("div", { class: "empty", text: "No data yet." });
+  const catAx = Object.assign({ type: "category", data: cats }, AX, { splitLine: { show: false } });
+  const valAx = Object.assign({ type: "value", axisLabel: Object.assign({}, AX.axisLabel, { formatter: fmtV }) }, { axisLine: { show: false }, axisTick: { show: false }, splitLine: AX.splitLine });
+  return chart(cls, {
+    aria: { enabled: true, decal: { show: true } },
+    grid: horizontal ? { left: 8, right: labels ? 64 : 16, top: 6, bottom: 6, containLabel: true } : { left: 44, right: 12, top: 18, bottom: 26 },
+    tooltip: Object.assign({ trigger: "item", valueFormatter: fmtV }, TIP),
+    xAxis: horizontal ? valAx : catAx,
+    yAxis: horizontal ? Object.assign(catAx, { inverse: true }) : valAx,
+    series: [{ name, type: "bar", barMaxWidth: horizontal ? 16 : 34, barCategoryGap: "38%",
+      data: values.map((v, i) => { const c = colors ? colors[i] : color, top = n0(v) === Math.max(...values.map(n0));
+        return { value: v, itemStyle: {
+          color: horizontal ? gradX(c + "88", c) : grad(top ? c : c + "cc", c + (top ? "88" : "33")),
+          borderRadius: horizontal ? [0, 8, 8, 0] : [8, 8, 2, 2],
+          shadowColor: top ? c + "99" : "transparent", shadowBlur: top ? 16 : 0,
+          decal: { symbol: "rect", symbolSize: 1, color: "rgba(255,255,255,0.22)", dashArrayX: [1, 0], dashArrayY: [3, 5], rotation: -Math.PI / 4 } } }; }),
+      label: labels ? { show: true, position: horizontal ? "right" : "top", color: "#b9c2e6", fontSize: 11, formatter: (p) => fmtV(p.value) } : undefined }],
+  });
+}
+function spark(values, color) {
+  return chart("spark", {
+    grid: { left: 0, right: 0, top: 4, bottom: 0 }, xAxis: { type: "category", show: false, boundaryGap: false, data: values.map((_, i) => i) },
+    yAxis: { type: "value", show: false, min: (v) => v.min - (v.max - v.min) * 0.1 },
+    series: [{ type: "line", smooth: 0.4, symbol: "none", lineStyle: { width: 1.6, color }, areaStyle: { color: grad(color + "44", color + "00") }, data: values }],
+  });
+}
+function ring(value, label, color = "#5b7cff") {
+  return chart("sm", {
+    series: [{ type: "gauge", startAngle: 90, endAngle: -270, min: 0, max: 100, radius: "92%",
+      pointer: { show: false }, progress: { show: true, roundCap: true, width: 12, itemStyle: { color: gradX(color, "#5fd0ff") } },
+      axisLine: { lineStyle: { width: 12, color: [[1, "rgba(255,255,255,0.07)"]] } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
+      title: { offsetCenter: [0, "28%"], color: "#8590b8", fontSize: 12, fontFamily: "Plus Jakarta Sans, system-ui, sans-serif" },
+      detail: { offsetCenter: [0, "-6%"], valueAnimation: true, formatter: (v) => value == null ? "-" : `${Math.round(v)}%`, color: "#eef1ff", fontSize: 26, fontFamily: "Plus Jakarta Sans, system-ui, sans-serif", fontWeight: 600 },
+      data: [{ value: value == null ? 0 : value, name: label }] }],
+  });
+}
+
+// ─── People: Roblox names and headshots ─────────────────────────────────────
+// Looked up through roproxy (Roblox's own web API won't answer a page; the
+// game already uses roproxy for its community boosts) and cached in this
+// browser for a day. Anything showing a player is a [data-uid] element that
+// fills in when the lookup lands.
+const PEOPLE = (() => { try { return JSON.parse(localStorage.getItem("ar-people") || "{}"); } catch (e) { return {}; } })();
+const PEOPLE_FRESH = 864e5;
+const peopleWanted = new Set();
+let peopleTimer = null;
+function savePeople() { try { localStorage.setItem("ar-people", JSON.stringify(PEOPLE)); } catch (e) {} }
+function wantPerson(id) {
+  id = Number(id); if (!(id > 0)) return;
+  const p = PEOPLE[id];
+  if (p && Date.now() - p.t < PEOPLE_FRESH && p.n) return;
+  peopleWanted.add(id);
+  clearTimeout(peopleTimer); peopleTimer = setTimeout(fetchPeople, 60);
+}
+async function fetchPeople() {
+  const ids = [...peopleWanted]; peopleWanted.clear();
+  if (!ids.length) return;
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    try {
+      const r = await fetch(`https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${chunk.join(",")}&size=150x150&format=Png&isCircular=false`);
+      const j = await r.json();
+      for (const x of j.data || []) { PEOPLE[x.targetId] = Object.assign(PEOPLE[x.targetId] || {}, { h: x.imageUrl || null }); }
+    } catch (e) {}
+  }
+  let next = 0;
+  await Promise.all([...Array(Math.min(6, ids.length))].map(async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      try { const r = await fetch(`https://users.roproxy.com/v1/users/${id}`); if (r.ok) { const u = await r.json(); PEOPLE[id] = Object.assign(PEOPLE[id] || {}, { n: u.name, d: u.displayName }); } } catch (e) {}
+      PEOPLE[id] = Object.assign(PEOPLE[id] || {}, { t: Date.now() });
+    }
+  }));
+  savePeople();
+  for (const id of ids) {
+    document.querySelectorAll(`[data-uid="${id}"]`).forEach(fillPerson);
+    document.querySelectorAll(`[data-face="${id}"]`).forEach(f => { if (PEOPLE[id] && PEOPLE[id].h && f.tagName !== "IMG") { const img = faceEl(id); img.dataset.face = String(id); f.replaceWith(img); } });
+  }
+}
+function faceEl(id, cls) {
+  const p = PEOPLE[id];
+  return p && p.h ? el("img", { src: p.h, alt: "", loading: "lazy", class: cls }) : el("i", { class: `face ${cls || ""}` });
+}
+function fillPerson(node) {
+  const id = Number(node.dataset.uid), p = PEOPLE[id] || {};
+  const face = node.querySelector("img, i.face");
+  if (face && p.h && face.tagName !== "IMG") face.replaceWith(faceEl(id));
+  const b = node.querySelector("b"), sm = node.querySelector("small");
+  if (b) b.textContent = p.d || p.n || `Player ${id}`;
+  if (sm) sm.textContent = p.n ? `@${p.n}` : `#${id}`;
+}
+// A player: headshot, display name, @username; opens their page
+function who(id) {
+  wantPerson(id);
+  const node = el("button", { class: "who", "data-uid": String(id), title: "Open this player", onclick: () => openPlayer(id) },
+    faceEl(id), el("span", {}, el("b"), el("small")));
+  fillPerson(node);
+  return node;
+}
+// A username or an id -> a user id (null if none)
+async function findUser(text) {
+  text = String(text).trim().replace(/^@/, "");
+  if (/^\d+$/.test(text)) return Number(text);
+  try {
+    const r = await fetch(`https://users.roproxy.com/v1/users/search?keyword=${encodeURIComponent(text)}&limit=10`);
+    const j = await r.json(), list = j.data || [];
+    const hit = list.find(u => u.name.toLowerCase() === text.toLowerCase()) || list[0];
+    if (hit) { PEOPLE[hit.id] = Object.assign(PEOPLE[hit.id] || {}, { n: hit.name, d: hit.displayName }); return hit.id; }
+  } catch (e) {}
+  return null;
+}
+
+// ─── Building blocks ────────────────────────────────────────────────────────
+function card(title, note, ...body) {
+  return el("div", { class: "card" }, el("div", { class: "card-head" }, el("h3", { text: title })), note ? el("p", { class: "note", text: note }) : null, ...body);
+}
+function wideCard(...a) { const c = card(...a); c.classList.add("wide"); return c; }
+// The reference's lit cards: "b" glows up from the bottom, "t" down from the top
+function glow(node, k) { node.classList.add(`glow-${k}`); return node; }
+function delta(now, before, invert) {
+  now = n0(now); before = n0(before);
+  if (!before && !now) return el("span", { class: "delta flat", text: "–" });
+  if (!before) return el("span", { class: "delta up", text: "new" });
+  const d = (now - before) / before * 100, good = invert ? d < 0 : d > 0;
+  if (Math.abs(d) < 0.5) return el("span", { class: "delta flat", text: "0%" });
+  return el("span", { class: `delta ${good ? "up" : "down"}`, text: `${d > 0 ? "▲" : "▼"} ${Math.abs(d).toFixed(d < 10 && d > -10 ? 1 : 0)}%` });
+}
+function kpi(label, value, sub, now, before, sparkData, color) {
+  return el("div", { class: "card kpi" },
+    el("div", { class: "label" }, el("span", { text: label }), now !== undefined ? delta(now, before) : null),
+    el("div", { class: "value", text: value }), el("div", { class: "sub", text: sub }),
+    sparkData && sparkData.length > 1 ? spark(sparkData, color || "#5b7cff") : null);
+}
+function table(cols, rows, empty = "No data yet.") {
+  if (!rows || !rows.length) return el("div", { class: "empty", text: empty });
+  return el("div", { class: "scroll" }, el("table", {},
+    el("thead", {}, el("tr", {}, cols.map(c => el("th", { class: c.num ? "num" : "", text: c.h })))),
+    el("tbody", {}, rows.map(r => el("tr", {}, cols.map(c => el("td", { class: c.num ? "num" : "" }, c.f(r))))))));
+}
+const rarityChip = (idx) => { const r = rarityOf(idx); return el("span", { class: "rar" }, el("i", { style: `background:${r.color}` }), r.name); };
+const stageChip = (n) => { const st = STAGES[n0(n)] || STAGES[0]; return el("span", { class: "rar" }, el("i", { style: `background:${st[1]}` }), st[0]); };
+const meter = (v, max) => el("div", { class: "meter" }, el("b", { style: `width:${max ? Math.max(2, 100 * n0(v) / max) : 0}%` }));
+const fpsPill = (v) => v == null ? "-" : el("span", { class: `pill ${v < 30 ? "bad" : v < 45 ? "warn" : "good"}`, text: `${fmt(v)} ${v < 30 ? "● low" : v < 45 ? "● ok" : "● good"}` });
+
+// ─── Data ───────────────────────────────────────────────────────────────────
+const state = { page: "overview", days: 7, d: null, at: null, error: null, player: null, pd: null, perr: null };
+async function rpc(name, args = {}) {
+  const { data, error } = await sb.rpc(name, args);
+  if (error) throw new Error(`${name}: ${error.message}`);
+  return data;
+}
+async function load() {
+  if (DEMO) { state.d = demo(); state.at = new Date(); return; }
+  const d = state.days;
+  const [kpis, live, progress, tutorial, money, perf, features, sessions, retention, heatmap, shape, growth, spend, gacha] = await Promise.all([
+    rpc("dash_kpis", { p_days: d }), rpc("dash_live"), rpc("dash_progress", { p_days: d }), rpc("dash_tutorial", { p_days: d }),
+    rpc("dash_money", { p_days: d }), rpc("dash_perf", { p_days: d }), rpc("dash_features", { p_days: d }), rpc("dash_sessions", { p_limit: 40 }),
+    rpc("dash_retention", { p_days: Math.max(d, 14), p_tz: TZ }), rpc("dash_heatmap", { p_days: Math.max(d, 7), p_tz: TZ }),
+    rpc("dash_session_shape", { p_days: d }), rpc("dash_growth", { p_days: Math.max(d, 7) }), rpc("dash_spend_shape", { p_days: d }), rpc("dash_gacha", { p_days: d })]);
+  const storage = await rpc("dash_storage").catch(() => null);
+  state.d = { kpis, live, progress, tutorial, money, perf, features, sessions, retention, heatmap, shape, growth, spend, gacha, storage };
+  state.at = new Date();
+}
+
+// ─── Pages ──────────────────────────────────────────────────────────────────
+const PAGES = [
+  ["overview", "Overview", "How the game is doing in this period, against the one before."],
+  ["live", "Live", "Who is playing right now."],
+  ["players", "Players", "Who comes back, when they play and for how long."],
+  ["progress", "Progress", "How fast players climb, and where they get stuck."],
+  ["tutorial", "Tutorial", "Where new players finish, slow down or skip."],
+  ["money", "Money", "What sells, from where, and when."],
+  ["gameplay", "Gameplay", "Summons, menus and resets: what players actually use."],
+  ["perf", "Performance", "Frame rate, memory and ping by device and place."],
+  ["sessions", "Sessions", "The latest sessions, one line each."],
+  ["player", "Player", "One player's story: progress, purchases and sessions."],
+];
+const fmtT = (t) => { const d = new Date(t); return state.days <= 2 ? d.toLocaleTimeString([], { hour: "numeric" }) : d.toLocaleDateString([], { month: "short", day: "numeric" }); };
+
+function pageOverview(D) {
+  const k = D.kpis, a = k.now || {}, b = k.before || {}, s = k.series || [];
+  const arpdau = n0(a.dailyPlayers) ? n0(a.robux) / (n0(a.dailyPlayers) * Math.max(state.days, 1)) : null;
+  return [
+    el("div", { class: "grid kpis k6" },
+      glow(kpi("Players", fmt(a.players), `${fmt(a.newPlayers)} new`, a.players, b.players, s.map(x => x.players), "#b9c8ff"), "b"),
+      kpi("New players", fmt(a.newPlayers), "first session in this period", a.newPlayers, b.newPlayers, s.map(x => x.new_players), "#5fd0ff"),
+      kpi("Avg session", dur(a.avgSession), `${fmt(a.playHours)} hours played`, a.avgSession, b.avgSession, null),
+      glow(kpi("Robux", short(a.robux), `${fmt(a.purchases)} purchases`, a.robux, b.robux, s.map(x => x.robux), "#ffb648"), "t"),
+      kpi("Paying players", fmt(a.payers), `${pct(a.payers, a.players)} of players`, a.payers, b.payers, null),
+      kpi("Robux per daily player", arpdau == null ? "-" : arpdau.toFixed(1), "ARPDAU", null, undefined, null)),
+    el("div", { class: "grid cols-2" },
+      card("Players", state.days <= 2 ? "Per hour" : "Per day", areaChart(s.map(x => [x.t, x.players]), { name: "Players", fmtX: fmtT, cls: "lg" })),
+      card("Robux", state.days <= 2 ? "Per hour" : "Per day", areaChart(s.map(x => [x.t, n0(x.robux)]), { name: "Robux", color: "#ffb648", fmtX: fmtT, cls: "lg" })),
+      card("Sessions", "Sessions started", areaChart(s.map(x => [x.t, x.sessions]), { name: "Sessions", color: "#5fd0ff", fmtX: fmtT })),
+      card("New players", "First sessions", areaChart(s.map(x => [x.t, x.new_players]), { name: "New players", color: "#8fb0ff", fmtX: fmtT })),
+      storageCard(D.storage)),
+  ];
+}
+// How full the free database is (500 MB). Heartbeats older than 45 days are
+// deleted every night; `telemetry <percent>` in Cmdr keeps fewer if it fills.
+function storageCard(S) {
+  if (!S) return null;
+  const used = n0(S.dbBytes), limit = n0(S.limitBytes) || 500 * 1048576, share = used / limit;
+  const mb = (b) => `${(n0(b) / 1048576).toFixed(1)} MB`;
+  return wideCard("Database", "Supabase's free plan holds 500 MB. Heartbeats older than 45 days are deleted every night; in-game, `telemetry 25` keeps a quarter of them.",
+    el("div", { class: "stat-row" },
+      el("div", {}, el("span", { text: "Used" }), el("b", { style: "font-size:22px", text: `${mb(used)} of 500 MB` })),
+      el("div", {}, el("span", { text: "Events" }), el("b", { style: "font-size:22px", text: `${short(S.rows)} rows · ${mb(S.eventsBytes)}` })),
+      el("div", {}, el("span", { text: "Status" }), el("span", { class: `pill ${share > 0.8 ? "bad" : share > 0.5 ? "warn" : "good"}`, text: `${Math.round(share * 100)}% full` }))),
+    el("div", { class: "meter", style: "height:12px;margin-top:10px" }, el("b", { style: `width:${Math.max(1, Math.min(100, share * 100))}%` })));
+}
+
+function pageLive(D) {
+  const L = D.live || {};
+  return [
+    el("div", { class: "grid kpis" },
+      el("div", { class: "card kpi glow-b" }, el("div", { class: "label" }, el("span", { text: "Online now" }), el("span", { class: "live-dot" }, el("i"), "live")),
+        el("div", { class: "value", text: fmt(L.online) }), el("div", { class: "sub", text: "active in the last 7 minutes" })),
+      kpi("Servers", fmt(L.servers), "with players in them", undefined, undefined, null),
+      kpi("Peak (24 h)", fmt(Math.max(0, ...(L.ccu || []).map(x => x.players))), "players in a 15-minute window", undefined, undefined, null)),
+    el("div", { class: "grid cols-2" },
+      wideCard("Players online, last 24 hours", "15-minute windows", areaChart((L.ccu || []).map(x => [x.t, x.players]), { name: "Players", cls: "lg", fmtX: (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) })),
+      card("Where they are", "Closest board or crystal, from the last check-in", barChart((L.areas || []).map(x => x.area), (L.areas || []).map(x => x.players), { horizontal: true, labels: true, name: "Players" })),
+      card("Devices", null, barChart((L.devices || []).map(x => x.device), (L.devices || []).map(x => x.players), { horizontal: true, labels: true, colors: (L.devices || []).map(x => DEVICE_COLORS[x.device] || "#6b6880"), name: "Players" }))),
+  ];
+}
+
+function pagePlayers(D) {
+  const cohorts = D.retention.cohorts || [];
+  const rate = (key, age) => { const c = cohorts.filter(x => x.age >= age); const size = c.reduce((t, x) => t + n0(x.size), 0); return size ? 100 * c.reduce((t, x) => t + n0(x[key]), 0) / size : null; };
+  const heat = D.heatmap || [], days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const hmax = Math.max(1, ...heat.map(x => n0(x.sessions)));
+  const shape = D.shape || {};
+  const LEN = ["< 2 min", "2-5 min", "5-10 min", "10-20 min", "20-40 min", "40-60 min", "1-2 h", "2 h+"];
+  const GAP = ["< 1 h", "1-6 h", "6-24 h", "1-3 days", "3-7 days", "7 days+"];
+  const lenRows = LEN.map((l, i) => n0((shape.length || []).find(x => x.b === i)?.n));
+  const gapRows = GAP.map((l, i) => n0((shape.gap || []).find(x => x.b === i)?.n));
+  const cell = (v, size) => { const p = size ? v / size : 0; return el("td", { class: "c", style: `background:rgba(91,124,255,${(0.08 + p * 0.75).toFixed(2)})`, text: size ? `${Math.round(100 * p)}%` : "-" }); };
+  return [
+    el("div", { class: "grid cols-3", style: "margin-bottom:16px" },
+      card("Day 1 retention", "New players who came back the next day", ring(rate("d1", 1), "came back day 1")),
+      card("Day 3 retention", null, ring(rate("d3", 3), "came back day 3", "#5fd0ff")),
+      card("Day 7 retention", "Roblox's own example range for similar games: about 12-24% on day 1", ring(rate("d7", 7), "came back day 7", "#3ddc84"))),
+    el("div", { class: "grid cols-2" },
+      wideCard("New players by join day", "Share who played again exactly 1, 3 and 7 days after their first day", cohorts.length ?
+        el("div", { class: "scroll" }, el("table", { class: "cohort" },
+          el("thead", {}, el("tr", {}, el("th", { text: "Joined" }), el("th", { class: "num", text: "Players" }), el("th", { text: "Day 1" }), el("th", { text: "Day 3" }), el("th", { text: "Day 7" }))),
+          el("tbody", {}, cohorts.slice().reverse().map(c => el("tr", {},
+            el("td", { text: new Date(c.day + "T12:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) }),
+            el("td", { class: "num", text: fmt(c.size) }),
+            c.age >= 1 ? cell(n0(c.d1), n0(c.size)) : el("td", { class: "c", text: "…" }),
+            c.age >= 3 ? cell(n0(c.d3), n0(c.size)) : el("td", { class: "c", text: "…" }),
+            c.age >= 7 ? cell(n0(c.d7), n0(c.size)) : el("td", { class: "c", text: "…" })))))) : el("div", { class: "empty", text: "No new players yet." })),
+      wideCard("When people play", `Sessions started, by weekday and hour (${TZ})`, heat.length ? chart("lg", {
+        grid: { left: 44, right: 16, top: 8, bottom: 56 },
+        tooltip: Object.assign({ formatter: (p) => `${days[p.value[1]]} ${p.value[0]}:00 · <b>${p.value[2]}</b> sessions` }, TIP),
+        xAxis: Object.assign({ type: "category", data: [...Array(24).keys()].map(h => `${h}`) }, AX, { splitLine: { show: false } }),
+        yAxis: Object.assign({ type: "category", data: days, inverse: true }, AX, { splitLine: { show: false } }),
+        visualMap: { min: 0, max: hmax, calculable: false, orient: "horizontal", left: "center", bottom: 0, itemWidth: 10, itemHeight: 120,
+          textStyle: { color: "#8590b8" }, inRange: { color: ["#141d48", "#1f3488", "#3a5cf0", "#8fb0ff", "#e0e8ff"] } },
+        series: [{ type: "heatmap", data: heat.map(x => [x.hour, x.dow - 1, n0(x.sessions)]), itemStyle: { borderColor: "#0d1534", borderWidth: 2, borderRadius: 3 } }],
+      }) : el("div", { class: "empty", text: "No sessions yet." })),
+      card("Session length", "How long each session lasted", barChart(LEN, lenRows, { name: "Sessions", color: "#5b7cff" })),
+      card("Time away", "Gap between a player's sessions", barChart(GAP, gapRows, { name: "Returns", color: "#5fd0ff" })),
+      card("Sessions by device", null, table([
+        { h: "Device", f: r => el("span", { class: "rar" }, el("i", { style: `background:${DEVICE_COLORS[r.device] || "#6b6880"}` }), r.device) },
+        { h: "Sessions", num: 1, f: r => fmt(r.sessions) },
+        { h: "Avg length", num: 1, f: r => dur(r.avg_secs) }], shape.devices))),
+  ];
+}
+
+function pageProgress(D) {
+  const P = D.progress || {};
+  const keys = new Set([...GROUP_STARTS, 23, 47, 60, 121]);
+  const ms = (P.rarity || []).filter(r => keys.has(r.idx));
+  const growth = D.growth || [];
+  const waitBy = Object.fromEntries((P.waitByPaths || []).map(w => [w.p, w]));
+  const pmax = Math.max(1, ...(P.paths || []).map(x => n0(x.median_tp)));
+  return [
+    el("div", { class: "grid cols-2" },
+      wideCard("Time to each rarity", "Median total play time when players first reached it. Colours are the game's rarity colours.",
+        ms.length ? chart("lg", {
+          grid: { left: 8, right: 70, top: 4, bottom: 4, containLabel: true },
+          tooltip: Object.assign({ trigger: "item", formatter: (p) => `${p.name}<br><b>${dur(p.value)}</b> median · ${fmt(ms[p.dataIndex].players)} players` }, TIP),
+          xAxis: { type: "value", show: false },
+          yAxis: Object.assign({ type: "category", inverse: true, data: ms.map(r => rarityOf(r.idx).name + (r.idx === 121 ? "  (World 2)" : "")) }, AX, { axisLabel: { color: "#eef1ff", fontWeight: 600, fontFamily: "Plus Jakarta Sans, system-ui, sans-serif" } }),
+          series: [{ type: "bar", barMaxWidth: 14, data: ms.map(r => { const c = rarityOf(r.idx).color; return { value: n0(r.median_tp), itemStyle: { color: gradX(c + "66", c), borderRadius: [0, 5, 5, 0] } }; }),
+            label: { show: true, position: "right", color: "#b9c2e6", formatter: (p) => dur(p.value) } }],
+        }) : el("div", { class: "empty", text: "No rarity milestones yet." })),
+      wideCard("Cursed Energy paths", "Median play time to each path; the bar shows how far into the climb it is", table([
+        { h: "Path", f: r => el("b", { text: `Path ${r.n}` }) },
+        { h: "Players", num: 1, f: r => fmt(r.players) },
+        { h: "Median", num: 1, f: r => dur(r.median_tp) },
+        { h: "", f: r => meter(r.median_tp, pmax) },
+        { h: "Middle half", num: 1, f: r => `${dur(r.p25)} - ${dur(r.p75)}` },
+        { h: "Next rarity wait", num: 1, f: r => dur(waitBy[r.n - 1]?.median_wait) }], P.paths)),
+      card("Where players are", "Each player's stage the last time they played: Chakra, Cursed Energy, each Reborn, World 2",
+        barChart((P.nowByStage || []).map(x => (STAGES[n0(x.stage)] || STAGES[0])[0]), (P.nowByStage || []).map(x => x.players),
+          { horizontal: true, labels: true, name: "Players", colors: (P.nowByStage || []).map(x => (STAGES[n0(x.stage)] || STAGES[0])[1]) })),
+      card("Luck vs play time", "Median luck (×10ⁿ) at each point of total play", growth.length ?
+        areaChart(growth.map(x => [x.b, n0(x.luck)]), { name: "Luck (log10)", fmtX: (b) => dur(b * 900), fmtY: (v) => `10^${fmt(v)}` }) : el("div", { class: "empty", text: "Needs a few check-ins." })),
+      card("Best rarity vs play time", "Median best rarity at each point of total play", growth.length ?
+        areaChart(growth.map(x => [x.b, n0(x.best)]), { name: "Best rarity", color: "#ff8fd0", fmtX: (b) => dur(b * 900), fmtY: (v) => rarityOf(Math.round(v)).name }) : el("div", { class: "empty", text: "Needs a few check-ins." })),
+      card("Reborns", null, table([
+        { h: "Reborn", f: r => el("b", { text: `Reborn ${r.n}` }) },
+        { h: "Players", num: 1, f: r => fmt(r.players) },
+        { h: "Median time", num: 1, f: r => dur(r.median_tp) }], P.reborns, "No Reborns yet."))),
+  ];
+}
+
+function pageTutorial(D) {
+  const T = D.tutorial || {}, steps = T.steps || [];
+  const started = T.started || (steps[0] ? n0(steps[0].completed) + n0(steps[0].skipped) : 0);
+  const done = steps.find(s => s.step === 6)?.completed;
+  return [
+    el("div", { class: "grid kpis" },
+      kpi("Started", fmt(started), "new players", undefined, undefined, null),
+      kpi("Finished", fmt(done), `${pct(done, started)} of those who started`, undefined, undefined, null),
+      kpi("Skipped", fmt(steps.reduce((t, s) => t + n0(s.skipped), 0)), "pressed Skip at some step", undefined, undefined, null)),
+    el("div", { class: "grid cols-2" },
+      card("Funnel", "Players who finished each step", steps.length ? chart("lg", {
+        tooltip: Object.assign({ trigger: "item", formatter: (p) => `${p.name}<br><b>${fmt(p.value)}</b> players · ${pct(p.value, started)}` }, TIP),
+        series: [{ type: "funnel", sort: "none", left: "4%", right: "4%", top: 6, bottom: 6, minSize: "22%", gap: 3,
+          label: { color: "#eef1ff", fontFamily: "Plus Jakarta Sans, system-ui, sans-serif", fontWeight: 600, formatter: (p) => `${p.name}  ${pct(p.value, started)}` },
+          itemStyle: { borderWidth: 0 },
+          data: steps.map((s, i) => ({ name: `${s.step + 1}. ${TUTORIAL[s.step] || s.step}`, value: n0(s.completed),
+            itemStyle: { color: gradX(`hsla(${228 - i * 6},90%,${70 - i * 3}%,0.5)`, `hsl(${228 - i * 6},90%,${70 - i * 3}%)`), borderRadius: 6 } })) }],
+      }) : el("div", { class: "empty", text: "No new players yet." })),
+      card("Each step", "Median time spent, and how many skipped there", table([
+        { h: "Step", f: r => el("b", { text: `${r.step + 1}. ${TUTORIAL[r.step] || r.step}` }) },
+        { h: "Finished", num: 1, f: r => fmt(r.completed) },
+        { h: "Median time", num: 1, f: r => dur(r.median_secs) },
+        { h: "Skipped", num: 1, f: r => n0(r.skipped) ? el("span", { class: "pill warn", text: fmt(r.skipped) }) : "0" }], steps))),
+  ];
+}
+
+// Purchases grouped by the buyer's best rarity group (Legendary, Mythical...),
+// in the game's rarity colours
+function byRarityChart(rows) {
+  const groups = new Map();
+  for (const r of rows || []) {
+    const g = n0(r.br) > 0 ? rarityOf(n0(r.br)) : { group: "Before any", color: "#6b7396" };
+    const key = g.group || g.name;
+    const t = groups.get(key) || { name: key, color: g.color, robux: 0, buys: 0, first: n0(r.br) };
+    t.robux += n0(r.robux); t.buys += n0(r.buys);
+    groups.set(key, t);
+  }
+  const list = [...groups.values()].sort((a, b) => a.first - b.first);
+  if (!list.length) return el("div", { class: "empty", text: "No purchases yet." });
+  return chart(list.length > 6 ? "lg" : "", {
+    grid: { left: 8, right: 70, top: 6, bottom: 6, containLabel: true },
+    tooltip: Object.assign({ trigger: "item", formatter: (p) => `${p.name}<br><b>${fmt(list[p.dataIndex].robux)}</b> Robux · ${fmt(list[p.dataIndex].buys)} purchases` }, TIP),
+    xAxis: { type: "value", show: false },
+    yAxis: Object.assign({ type: "category", inverse: true, data: list.map(x => x.name) }, AX, { axisLabel: { color: "#eef1ff", fontWeight: 600, fontFamily: "Plus Jakarta Sans, system-ui, sans-serif" } }),
+    series: [{ type: "bar", barMaxWidth: 16, data: list.map(x => ({ value: x.robux, itemStyle: { color: gradX(x.color + "77", x.color), borderRadius: [0, 8, 8, 0], shadowColor: x.color + "66", shadowBlur: 10 } })),
+      label: { show: true, position: "right", color: "#b9c2e6", fontSize: 11, formatter: (p) => short(p.value) } }],
+  });
+}
+
+function pageMoney(D) {
+  const M = D.money || {}, S = D.spend || {}, a = D.kpis.now || {};
+  const prods = M.products || [], pmax = Math.max(1, ...prods.map(p => n0(p.robux)));
+  const SESS = ["0-5 min", "5-15 min", "15-30 min", "30-60 min", "1-2 h", "2 h+"];
+  const PLAYED = ["< 15 min", "15-60 min", "1-3 h", "3-10 h", "10 h+"];
+  const firstBuy = PLAYED.map((_, i) => n0((S.firstBuy || []).find(x => x.b === i)?.payers));
+  return [
+    el("div", { class: "grid kpis" },
+      kpi("Robux", short(a.robux), `${fmt(a.purchases)} purchases`, undefined, undefined, null),
+      kpi("Per paying player", n0(a.payers) ? fmt(Math.round(n0(a.robux) / n0(a.payers))) : "-", "ARPPU", undefined, undefined, null),
+      kpi("Buy again", pct(S.repeat, S.payers), `${fmt(S.repeat)} of ${fmt(S.payers)} payers bought twice+`, undefined, undefined, null),
+      kpi("Top 10% of payers", S.top10Share == null ? "-" : `${S.top10Share}%`, "share of all Robux", undefined, undefined, null)),
+    el("div", { class: "grid cols-2" },
+      wideCard("Products", "Prompts opened vs bought", table([
+        { h: "Product", f: r => el("b", { text: r.id }) },
+        { h: "Prompts", num: 1, f: r => fmt(r.prompts) },
+        { h: "Bought", num: 1, f: r => fmt(r.buys) },
+        { h: "Conversion", num: 1, f: r => pct(r.buys, r.prompts) },
+        { h: "Robux", num: 1, f: r => fmt(r.robux) },
+        { h: "", f: r => meter(r.robux, pmax) }], prods)),
+      card("Where it was opened", "Robux by the button the purchase came from", barChart((M.sources || []).map(x => x.source), (M.sources || []).map(x => n0(x.robux)), { horizontal: true, labels: true, name: "Robux", color: "#ffb648" })),
+      card("Minutes into the session", "When in a session people buy", barChart(SESS, SESS.map((_, i) => n0((M.sessionMinute || []).find(x => x.bucket === i)?.robux)), { name: "Robux", color: "#ffb648" })),
+      card("Time played before the first purchase", "Payers, by their total play when they first bought", barChart(PLAYED, firstBuy, { name: "Payers", color: "#3ddc84" })),
+      card("Progress when buying", "Robux by the best rarity buyers had reached: the whole game's progress, every layer, Reborn and world", byRarityChart(M.byRarity)),
+      wideCard("Offers opened", "Store opens, purchase popups and the Starter Pack, and where from", table([
+        { h: "Offer", f: r => el("b", { text: r.what }) }, { h: "Product", f: r => r.id || "-" }, { h: "From", f: r => r.source || "-" },
+        { h: "Times", num: 1, f: r => fmt(r.n) }], M.offers))),
+  ];
+}
+
+function pageGameplay(D) {
+  const F = D.features || {}, G = D.gacha || {};
+  const ranks = (G.ranks || []).filter(r => UNIT_RANKS[r.rank]);
+  return [
+    el("div", { class: "grid kpis" },
+      kpi("Units summoned", short(G.units), `${fmt(G.runs)} summon runs`, undefined, undefined, null),
+      kpi("Shinies", fmt(G.shinies), "pulled in this period", undefined, undefined, null),
+      kpi("Chakra resets", fmt(F.chakraResets), `${pct(F.resetPlayers, F.players)} of players reset at least once`, undefined, undefined, null)),
+    el("div", { class: "grid cols-2" },
+      card("Pulls by unit rarity", "Every unit summoned, in the game's rarity colours", barChart(ranks.map(r => UNIT_RANKS[r.rank][0]), ranks.map(r => n0(r.units)),
+        { colors: ranks.map(r => UNIT_RANKS[r.rank][1]), name: "Units", labels: true, fmtV: short })),
+      card("Summon banners", null, table([
+        { h: "Banner", f: r => el("b", { text: r.banner }) },
+        { h: "Players", num: 1, f: r => `${fmt(r.players)} · ${pct(r.players, F.players)}` },
+        { h: "Runs", num: 1, f: r => fmt(r.runs) },
+        { h: "Units", num: 1, f: r => short(r.units) },
+        { h: "Avg run", num: 1, f: r => dur(r.avg_secs) }], F.banners)),
+      wideCard("Menus", "Share of players who opened each menu, and time spent in it. A menu few players open may be hard to find.",
+        barChart((F.menus || []).map(m => m.menu), (F.menus || []).map(m => F.players ? Math.round(100 * n0(m.players) / F.players) : 0),
+          { horizontal: true, labels: true, name: "Players", fmtV: (v) => `${v}%`, color: "#5fd0ff" }))),
+  ];
+}
+
+function pagePerf(D) {
+  const P = D.perf || {};
+  return [el("div", { class: "grid cols-2" },
+    card("Frame rate by device", "Average FPS; the slowest 5% of frames in the table", barChart((P.devices || []).map(x => x.device), (P.devices || []).map(x => n0(x.fps)),
+      { colors: (P.devices || []).map(x => DEVICE_COLORS[x.device] || "#6b6880"), labels: true, name: "FPS" })),
+    card("By device", null, table([
+      { h: "Device", f: r => el("span", { class: "rar" }, el("i", { style: `background:${DEVICE_COLORS[r.device] || "#6b6880"}` }), r.device) },
+      { h: "FPS", num: 1, f: r => fpsPill(r.fps) }, { h: "Low 5%", num: 1, f: r => fpsPill(r.low) },
+      { h: "Memory", num: 1, f: r => r.mem == null ? "-" : `${fmt(r.mem)} MB` }, { h: "Ping", num: 1, f: r => r.ping == null ? "-" : `${fmt(r.ping)} ms` },
+      { h: "Low gfx", num: 1, f: r => `${fmt(r.low_gfx_pct)}%` }], P.devices)),
+    wideCard("Slowest places", "Average FPS near each board or crystal, slowest first", barChart((P.areas || []).slice(0, 12).map(x => x.area), (P.areas || []).slice(0, 12).map(x => n0(x.fps)),
+      { horizontal: true, labels: true, name: "FPS", colors: (P.areas || []).slice(0, 12).map(x => n0(x.fps) < 30 ? "#ff5f6d" : n0(x.fps) < 45 ? "#ffb648" : "#3ddc84") })))];
+}
+
+function pageSessions(D) {
+  return [wideCard("Latest sessions", "Click a player to see their whole story", table([
+    { h: "Ended", f: r => ago(r.at) },
+    { h: "Player", f: r => who(r.user_id) },
+    { h: "Length", num: 1, f: r => dur(r.secs) },
+    { h: "Best rarity", f: r => rarityChip(r.best) },
+    { h: "Stage", f: r => stageChip(r.stage != null ? r.stage : stageOf({ rb: r.reborns, p: r.paths, w: r.world, cr: r.chakra_resets })) },
+    { h: "Played total", num: 1, f: r => dur(r.total_played) },
+    { h: "Device", f: r => r.device ? el("span", { class: "rar" }, el("i", { style: `background:${DEVICE_COLORS[r.device] || "#6b6880"}` }), r.device) : "-" },
+    { h: "Flags", num: 1, f: r => (n0(r.move_flags) || n0(r.invalid)) ? el("span", { class: "pill bad", text: `${n0(r.move_flags)} move · ${n0(r.invalid)} invalid` }) : el("span", { class: "pill good", text: "clean" }) }],
+    D.sessions))];
+}
+// ─── One player ─────────────────────────────────────────────────────────────
+const EVENT_LOOK = {
+  session_start: ["#5fd0ff", (e) => e.data?.first ? "Joined for the first time" : `Joined${e.data?.gap ? ` (back after ${dur(e.data.gap)})` : ""}`],
+  session_end: ["#6b6880", (e) => `Left after ${dur(e.data?.secs)}${n0(e.data?.moveFlags) ? ` · ${e.data.moveFlags} movement flags` : ""}`],
+  best_rarity: ["#ffd27a", (e) => el("span", {}, "New best: ", rarityChip(e.data?.to))],
+  path: ["#b45cff", (e) => `Opened Cursed Energy path ${e.data?.to}`],
+  reborn: ["#ff8fd0", (e) => `Reborn ${e.data?.to}`],
+  chakra_reset: ["#3a7bff", (e) => `Chakra reset${n0(e.data?.n) > 1 ? ` ×${e.data.n}` : ""}`],
+  level: ["#5b7cff", (e) => `Reached level ${e.data?.to}`],
+  tutorial: ["#3ddc84", (e) => n0(e.data?.to) === 7 && n0(e.data?.from) < 6 ? `Skipped the tutorial at step ${n0(e.data.from) + 1}` :
+    `Tutorial: finished ${TUTORIAL[e.data?.from] || "a step"} (${dur(e.data?.secs)})`],
+  world: ["#5fd0ff", (e) => `Travelled to ${e.data?.to === "W2" ? "World 2" : "World 1"}`],
+  summon_run: ["#a032ff", (e) => `Summoned ${short(e.data?.n)} units on ${e.data?.banner}${e.data?.shiny ? ` · ${e.data.shiny} shiny` : ""} (${dur(e.data?.secs)}, ${e.data?.why || "stop"})`],
+  purchase_prompt: ["#ffb648", (e) => `Opened a purchase: ${e.data?.id} (from ${e.data?.from})`],
+  purchase: ["#3ddc84", (e) => el("span", {}, el("b", { text: `Bought ${e.data?.id}` }), ` for ${fmt(e.data?.robux)} Robux (from ${e.data?.from})`)],
+  offer: ["#ffb648", (e) => `Opened ${e.data?.what}${e.data?.id ? `: ${e.data.id}` : ""}${e.data?.from ? ` (from ${e.data.from})` : ""}`],
+};
+async function loadPlayer() {
+  if (!state.player) return;
+  state.perr = null;
+  try { state.pd = DEMO ? demoPlayer() : await rpc("dash_player", { p_user: state.player }); }
+  catch (e) { state.perr = e.message; state.pd = null; }
+}
+async function openPlayer(id) {
+  state.page = "player"; state.player = Number(id); state.pd = null;
+  try { localStorage.setItem("ar-page", "player"); localStorage.setItem("ar-player", String(id)); } catch (e) {}
+  render(); await loadPlayer(); render();
+}
+function pagePlayer() {
+  const input = el("input", { type: "text", placeholder: "Username or user id", value: "", "aria-label": "Username or Roblox user id" });
+  const said = el("span", { style: "color:var(--muted);font-size:12px", text: "Tip: click a player on the Sessions page." });
+  const go = async () => { said.textContent = "Looking up…"; const id = await findUser(input.value); if (id) openPlayer(id); else said.textContent = "No Roblox user by that name."; };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  const out = [el("div", { class: "lookup" }, input, el("button", { class: "glow-btn", text: "Look up", onclick: go }), said)];
+  if (state.perr) out.push(el("div", { class: "card err", text: state.perr }));
+  const P = state.pd;
+  if (!state.player) { out.push(el("div", { class: "empty", text: "Look up a player by their username or Roblox user id." })); return out; }
+  wantPerson(state.player);
+  const head = el("div", { class: "card glow-t", style: "margin-bottom:18px" },
+    el("div", { class: "profile", "data-uid": String(state.player) }, faceEl(state.player),
+      el("div", {}, el("h2", {}, el("b", { style: "font-weight:inherit" })), el("div", { class: "at" }, el("small", { style: "font-size:inherit" })),
+        el("div", { class: "tags" },
+          P && P.snap && P.snap.br != null ? el("span", { class: "pill" }, rarityChip(P.snap.br)) : null,
+          P && P.snap && P.snap.dev ? el("span", { class: "pill", text: P.snap.dev }) : null,
+          el("a", { class: "pill", href: `https://www.roblox.com/users/${state.player}/profile`, target: "_blank", rel: "noopener", text: "Roblox profile ↗" })))));
+  fillPerson(head.querySelector(".profile"));
+  out.push(head);
+  if (!P) { out.push(el("div", { class: "empty", text: "Loading…" })); return out; }
+  if (!P.found) { out.push(el("div", { class: "empty", text: "Nothing recorded for this player yet." })); return out; }
+  const sn = P.snap || {};
+  out.push(el("div", { class: "grid kpis k6" },
+    kpi("Best rarity", rarityOf(sn.br).name, `now on ${rarityOf(sn.r).name}`),
+    kpi("Played", dur(sn.tp), `${fmt(P.sessions)} sessions recorded`),
+    kpi("Stage", (STAGES[P.stage != null ? n0(P.stage) : stageOf(sn)] || STAGES[0])[0],
+      [`level ${fmt(sn.lv)}`, `${fmt(sn.cr)} Chakra resets`, (P.stage != null ? n0(P.stage) : stageOf(sn)) === 2 ? `${fmt(sn.p)} of 6 Cursed Energy paths` : null].filter(Boolean).join(" · ")),
+    kpi("Robux spent", fmt(P.robux), `${fmt(P.purchases)} purchases`),
+    kpi("Last seen", P.lastSeen ? ago(P.lastSeen) : "-", `first seen ${P.firstSeen ? new Date(P.firstSeen).toLocaleDateString() : "-"}`),
+    kpi("Device", sn.dev || "-", P.fps ? `${P.fps} FPS on average` : "no frame rate yet")));
+  const curve = (P.curve || []).map(x => [n0(x.tp), n0(x.br)]);
+  out.push(el("div", { class: "grid cols-2" },
+    wideCard("Best rarity over play time", null, curve.length > 1 ? chart("", {
+      grid: { left: 104, right: 16, top: 12, bottom: 26 },
+      tooltip: Object.assign({ trigger: "axis", formatter: (ps) => `${dur(ps[0].data[0])} played<br><b>${rarityOf(ps[0].data[1]).name}</b>` }, TIP),
+      xAxis: { type: "value", axisLine: AX.axisLine, axisTick: { show: false }, splitLine: { show: false }, axisLabel: Object.assign({}, AX.axisLabel, { formatter: (v) => dur(v) }) },
+      yAxis: { type: "value", min: "dataMin", axisLine: { show: false }, axisTick: { show: false }, splitLine: AX.splitLine, axisLabel: Object.assign({}, AX.axisLabel, { formatter: (v) => rarityOf(Math.round(v)).name }) },
+      series: [{ type: "line", step: "end", symbol: "none", lineStyle: { width: 2, color: "#ffd27a" }, areaStyle: { color: grad("#ffd27a40", "#ffd27a00") }, data: curve }],
+    }) : el("div", { class: "empty", text: "Not enough check-ins yet." })),
+    wideCard("Sessions", "Every session recorded, newest first", table([
+      { h: "Ended", f: r => ago(r.at) }, { h: "Length", num: 1, f: r => dur(r.secs) }, { h: "Best", f: r => rarityChip(r.best) },
+      { h: "Stage", f: r => stageChip(r.stage != null ? r.stage : stageOf({ rb: r.reborns, p: r.paths })) }, { h: "Level", num: 1, f: r => fmt(r.level) }, { h: "Device", f: r => r.device || "-" },
+      { h: "Flags", num: 1, f: r => (n0(r.move_flags) || n0(r.invalid)) ? el("span", { class: "pill bad", text: `${n0(r.move_flags)} move · ${n0(r.invalid)} invalid` }) : el("span", { class: "pill good", text: "clean" }) }],
+      P.sessionList)),
+    wideCard("Timeline", "Everything recorded for this player, newest first",
+      (P.timeline || []).length ? el("div", { class: "timeline" }, P.timeline.map(e => {
+        const look = EVENT_LOOK[e.event] || ["#6b6880", () => e.event];
+        return el("div", { class: "tl" },
+          el("span", { class: "when", text: new Date(e.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) }),
+          el("i", { class: "dot", style: `background:${look[0]}` }),
+          el("span", {}, look[1](e)),
+          el("span", { class: "meta", text: e.tp != null ? `${dur(e.tp)} played` : "" }));
+      })) : el("div", { class: "empty", text: "No events yet." }))));
+  return out;
+}
+function demoPlayer() {
+  const now = Date.now(), t = (m) => new Date(now - m * 6e4).toISOString();
+  return { found: true, firstSeen: t(4000), lastSeen: t(3), sessions: 6, playedSecs: 18200, robux: 328, purchases: 2, fps: 47,
+    snap: { r: 44, br: 48, p: 4, rb: 0, lv: 58, cr: 37, tp: 18200, dev: "phone" }, stage: 2,
+    curve: [[0, 1], [600, 15], [1500, 23], [3600, 34], [7200, 42], [12000, 46], [18200, 48]].map(([tp, br]) => ({ tp, br })),
+    timeline: [
+      { at: t(3), event: "session_end", data: { secs: 2410, moveFlags: 0 }, tp: 18200 },
+      { at: t(12), event: "best_rarity", data: { from: 47, to: 48 }, tp: 17700 },
+      { at: t(20), event: "purchase", data: { id: "FastSummons", robux: 219, from: "SummonShop" }, tp: 17200 },
+      { at: t(21), event: "purchase_prompt", data: { id: "FastSummons", from: "SummonShop" }, tp: 17150 },
+      { at: t(30), event: "summon_run", data: { banner: "Chakra", n: 5400, secs: 300, why: "left", shiny: 1 }, tp: 16600 },
+      { at: t(44), event: "path", data: { from: 3, to: 4 }, tp: 15800 },
+      { at: t(43), event: "tutorial", data: { from: 5, to: 6, secs: 1310 }, tp: 15700 },
+      { at: t(50), event: "session_start", data: { gap: 52000 }, tp: 15200 }],
+    sessionList: [{ at: t(3), secs: 2410, best: 48, paths: 4, device: "phone", move_flags: 0, invalid: 0 }, { at: t(900), secs: 5100, best: 44, paths: 3, device: "phone", move_flags: 0, invalid: 0 }] };
+}
+const RENDER = { overview: pageOverview, live: pageLive, players: pagePlayers, progress: pageProgress, tutorial: pageTutorial, money: pageMoney, gameplay: pageGameplay, perf: pagePerf, sessions: pageSessions, player: pagePlayer };
+
+// ─── Shell ──────────────────────────────────────────────────────────────────
+// Each page's headline: the first part in the blue gradient, the rest white
+const TITLES = { overview: ["Game", "at a glance"], live: ["Live", "right now"], players: ["Players", "& who returns"], progress: ["Progress", "& pacing"],
+  tutorial: ["Tutorial", "funnel"], money: ["Money", "& offers"], gameplay: ["Gameplay", "& features"], perf: ["Performance", "by device"],
+  sessions: ["Latest", "sessions"], player: ["One", "player"] };
+const UI_ICON = {
+  home: '<path d="M4 11.5 12 5l8 6.5V20H4z"/><path d="M10 20v-5h4v5"/>',
+  cal: '<rect x="4" y="5.5" width="16" height="14" rx="3"/><path d="M4 10h16M9 3.5v4M15 3.5v4"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',
+  out: '<path d="M14 5H6v14h8"/><path d="M10 12h10M17 9l3 3-3 3"/>',
+};
+const uiIcon = (k) => el("span", { html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${UI_ICON[k]}</svg>` }).firstChild;
+// The mark: the game's own wordmark (logo.png beside this file), "Analytics" under it
+function brandEl() {
+  return el("div", { class: "brand" },
+    el("img", { class: "brand-logo", src: "logo.png", alt: "Anime Rarities" }),
+    el("small", { text: "Analytics" }));
+}
+// The night sky behind everything: stars on a canvas, a faint milky way, two
+// ranges of mountains under a warm horizon
+function buildSky() {
+  if (document.querySelector(".sky")) return;
+  const sky = el("div", { class: "sky", "aria-hidden": "true" });
+  const cv = el("canvas");
+  sky.append(cv, el("div", { class: "band" }));
+  sky.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 1600 300" preserveAspectRatio="none">
+    <defs><linearGradient id="mA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2140"/><stop offset="1" stop-color="#0b0e1e"/></linearGradient>
+    <linearGradient id="mB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f1328"/><stop offset="1" stop-color="#06070f"/></linearGradient></defs>
+    <path fill="url(#mA)" d="M0 170 L90 120 L150 150 L240 70 L320 130 L400 95 L470 140 L560 60 L650 125 L720 100 L800 150 L900 80 L980 130 L1060 105 L1150 150 L1240 70 L1330 120 L1420 90 L1500 135 L1600 110 L1600 300 L0 300 Z"/>
+    <path fill="url(#mB)" d="M0 220 L120 175 L210 205 L320 150 L430 200 L520 170 L640 215 L760 160 L860 205 L980 175 L1090 215 L1200 165 L1310 205 L1420 180 L1520 210 L1600 190 L1600 300 L0 300 Z"/></svg>`);
+  document.body.prepend(sky);
+  const draw = () => {
+    const w = innerWidth, h = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
+    cv.width = w * dpr; cv.height = h * dpr;
+    const g = cv.getContext("2d"); g.scale(dpr, dpr);
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const n = Math.round(w * h / 1500);
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * w, y = Math.pow(rnd(), 1.3) * h * 0.82, r = rnd() < 0.04 ? 1.4 + rnd() : 0.35 + rnd() * 0.7;
+      g.globalAlpha = 0.25 + rnd() * 0.7; g.fillStyle = rnd() < 0.15 ? "#cfe0ff" : "#ffffff";
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      if (r > 1.3) { g.globalAlpha = 0.12; g.beginPath(); g.arc(x, y, r * 4, 0, Math.PI * 2); g.fill(); }
+    }
+  };
+  draw(); addEventListener("resize", draw);
+}
+function render() {
+  charts.forEach(c => c.dispose()); charts = [];
+  const page = PAGES.find(p => p[0] === state.page);
+  const nav = el("nav", { "aria-label": "Pages" }, PAGES.map(([key, label]) => el("button", {
+    "aria-current": state.page === key ? "page" : null, onclick: () => { state.page = key; try { localStorage.setItem("ar-page", key); } catch (e) {} render();
+      if (key === "player" && state.player && !state.pd) loadPlayer().then(render); } },
+    el("span", { class: "ico" }, svgIcon(key)), label)));
+  const ranges = [[1, "Last 24 hours"], [7, "7 days"], [30, "30 days"], [3650, "All time"]].map(([v, t]) => el("button", { class: "chip-btn", "aria-pressed": String(state.days === v), text: t,
+    onclick: () => { state.days = v; try { localStorage.setItem("ar-days", v); } catch (e) {} refresh(); } }));
+  const T = TITLES[state.page] || [page[1], ""];
+  // the latest players' faces, like the reference's members pill
+  const recent = [...new Set(((state.d && state.d.sessions) || []).map(r => r.user_id))].slice(0, 4);
+  recent.forEach(wantPerson);
+  const stack = recent.length ? el("button", { class: "stack", style: "cursor:pointer", title: "Latest sessions", onclick: () => { state.page = "sessions"; render(); } },
+    el("span", { class: "faces" }, recent.map(id => { const f = faceEl(id); f.dataset.face = String(id); return f; })),
+    "Latest players") : null;
+  const today = new Date().toLocaleDateString([], { day: "numeric", month: "short" });
+  const body = el("div", {});
+  if (DEMO) body.append(el("div", { class: "demo-note", text: "Example numbers, not real data (?demo)." }));
+  if (state.error) body.append(el("div", { class: "card err", text: `Couldn't load: ${state.error}` }));
+  if (!state.d) body.append(el("div", { class: "empty", text: "Loading…" }));
+  else RENDER[state.page](state.d).forEach(x => body.append(x));
+  buildSky();
+  document.getElementById("app").replaceChildren(el("div", { class: "frame" },
+    el("aside", {}, el("div", { class: "aside-in" }, brandEl(), nav,
+      el("div", { class: "aside-foot" },
+        el("span", { class: "live-dot", style: "padding:0 6px 6px" }, el("i"), state.at ? `updated ${state.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "loading"),
+        el("button", { onclick: refresh }, el("span", { class: "ico" }, uiIcon("refresh")), "Refresh"),
+        DEMO ? null : el("button", { onclick: async () => { await sb.auth.signOut(); showLogin(); } }, el("span", { class: "ico" }, uiIcon("out")), "Sign out")))),
+    el("main", {},
+      el("div", { class: "topbar" },
+        el("div", { class: "crumbs" }, el("span", {}, uiIcon("home"), "Home"), el("span", { class: "sep", text: "/" }), el("span", {}, "Analytics"),
+          el("span", { class: "sep", text: "/" }), el("span", {}, el("b", { text: page[1] })), el("span", { class: "sep", text: "/" }), el("span", {}, uiIcon("cal"), today)),
+        el("div", { class: "top-right" }, stack,
+          el("button", { class: "round", title: "Refresh", "aria-label": "Refresh", onclick: refresh }, uiIcon("refresh")),
+          el("span", { class: "me", title: (state.user || "Demo") + "", text: (state.user || "A").slice(0, 1).toUpperCase() }))),
+      el("div", { class: "hero" }, el("div", {}, el("h1", {}, el("span", { class: "g", text: T[0] }), " ", T[1]), el("p", { text: page[2] }))),
+      state.page === "player" ? null : el("div", { class: "controls" }, ranges, el("span", { class: "spacer" }), el("button", { class: "glow-btn", text: "Refresh data", onclick: refresh })),
+      body)));
+  document.querySelectorAll("[data-face]").forEach(f => { const id = Number(f.dataset.face); if (PEOPLE[id] && PEOPLE[id].h && f.tagName !== "IMG") { const img = faceEl(id); img.dataset.face = String(id); f.replaceWith(img); } });
+}
+
+async function refresh() {
+  state.error = null;
+  try { await load(); if (state.page === "player") await loadPlayer(); } catch (e) { state.error = e.message; }
+  render();
+}
+function showLogin() {
+  charts.forEach(c => c.dispose()); charts = [];
+  const err = el("div", { class: "err" });
+  const email = el("input", { type: "email", id: "email", autocomplete: "username", required: "" });
+  const pass = el("input", { type: "password", id: "pass", autocomplete: "current-password", required: "" });
+  buildSky();
+  document.getElementById("app").replaceChildren(el("div", { class: "login-wrap" }, el("form", { class: "login", onsubmit: async (ev) => {
+    ev.preventDefault(); err.textContent = "Signing in…";
+    const { error } = await sb.auth.signInWithPassword({ email: email.value, password: pass.value });
+    if (error) { err.textContent = error.message; return; }
+    state.user = email.value;
+    err.textContent = ""; start();
+  } },
+    brandEl(),
+    el("label", { for: "email", text: "Email" }), email,
+    el("label", { for: "pass", text: "Password" }), pass,
+    el("button", { type: "submit", class: "glow-btn", text: "Sign in" }), err)));
+}
+let timer = null;
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (state.d) render(); });
+function start() {
+  try { state.page = localStorage.getItem("ar-page") || state.page; state.days = Number(localStorage.getItem("ar-days")) || state.days;
+    state.player = Number(localStorage.getItem("ar-player")) || null; } catch (e) {}
+  if (state.page === "player" && state.player) loadPlayer().then(render);
+  render(); refresh();
+  clearInterval(timer);
+  timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+}
+
+// ─── Example numbers (?demo) ────────────────────────────────────────────────
+function demo() {
+  const now = Date.now(), day = (i) => new Date(now - i * 864e5).toISOString();
+  const wave = (i, base, amp) => Math.round(base + amp * Math.sin(i / 2.2) + i * base * 0.04);
+  const series = [...Array(14).keys()].reverse().map(i => ({ t: day(i), players: wave(14 - i, 60, 18), new_players: wave(14 - i, 30, 9), sessions: wave(14 - i, 110, 30), robux: wave(14 - i, 1900, 700) }));
+  return {
+    kpis: { now: { players: 412, newPlayers: 268, sessions: 690, avgSession: 1730, playHours: 331.6, robux: 18420, purchases: 141, payers: 63, dailyPlayers: 71 },
+      before: { players: 351, newPlayers: 240, sessions: 610, avgSession: 1590, playHours: 270, robux: 15100, purchases: 120, payers: 58, dailyPlayers: 60 }, series },
+    live: { online: 37, servers: 6, ccu: [...Array(96).keys()].map(i => ({ t: new Date(now - (95 - i) * 9e5).toISOString(), players: Math.max(2, Math.round(28 + 18 * Math.sin(i / 14) + (i % 7)) ) })),
+      areas: [{ area: "Luck", players: 14 }, { area: "SummonCrystals", players: 9 }, { area: "CursedEnergy", players: 7 }, { area: "Chakra", players: 5 }, { area: "open", players: 2 }],
+      devices: [{ device: "phone", players: 21 }, { device: "pc", players: 13 }, { device: "tablet", players: 3 }] },
+    progress: { paths: [1,2,3,4,5,6].map(n => ({ n, players: [301,240,190,150,88,40][n-1], p25: [300,620,900,1150,2400,3600][n-1], median_tp: [420,760,1100,1500,3000,4400][n-1], p75: [600,1000,1500,2100,4200,6100][n-1] })),
+      rarity: [6,11,16,21,23,27,34,42,47,51,60,61,121].map((idx, k) => ({ idx, players: 400 - k * 26, median_tp: [40,90,160,240,420,600,900,1400,3000,3300,4400,4600,14400][k] })),
+      reborns: [{ n: 1, players: 31, median_tp: 9800 }, { n: 2, players: 9, median_tp: 21000 }],
+      nowByPaths: [0,1,2,3,4,5,6].map(p => ({ p, players: [111,51,50,40,62,48,50][p], gone_1d: [70,20,18,10,22,9,4][p] })),
+      nowByStage: [0,1,2,3,4,5,8].map((stage, k) => ({ stage, players: [60,95,180,41,14,4,9][k] })),
+      waitByPaths: [0,1,2,3,4,5].map(p => ({ p, median_wait: [40,60,75,110,420,260][p] })) },
+    tutorial: { started: 268, steps: [0,1,2,3,4,5,6].map(s => ({ step: s, completed: [260,231,214,190,176,121,108][s], skipped: [2,6,4,9,3,14,0][s], median_secs: [12,140,310,95,40,1300,6][s] })) },
+    money: { products: [{ id: "StarterPack", prompts: 120, buys: 31, robux: 2449 }, { id: "FastSummons", prompts: 60, buys: 12, robux: 2628 }, { id: "PremiumUnits", prompts: 210, buys: 54, robux: 1910 }, { id: "UnitBulk", prompts: 41, buys: 6, robux: 1494 }],
+      sources: [{ source: "Store", robux: 9200 }, { source: "SummonShop", robux: 3104 }, { source: "StarterPack", robux: 2449 }, { source: "Passives", robux: 890 }],
+      sessionMinute: [0,1,2,3,4,5].map(b => ({ bucket: b, buys: 0, robux: [700,2400,4100,5200,3900,2100][b] })),
+      byPaths: [0,1,2,3,4,5,6].map(p => ({ p, robux: [600,900,1200,2100,7200,3600,2800][p] })),
+      byRarity: [[12, 400], [20, 1800], [23, 2600], [27, 3100], [33, 4400], [41, 3300], [47, 1900], [60, 900], [121, 700]].map(([br, robux]) => ({ br, robux, buys: Math.round(robux / 120) })),
+      offers: [{ what: "store", id: "", source: "Store", n: 520 }, { what: "starter", id: "StarterPack", source: "auto", n: 268 }, { what: "purchase", id: "FastSummons", source: "SummonShop", n: 61 }] },
+    perf: { devices: [{ device: "pc", samples: 1300, fps: 118, low: 70, mem: 2100, ping: 60, low_gfx_pct: 3 }, { device: "phone", samples: 900, fps: 41, low: 24, mem: 1450, ping: 120, low_gfx_pct: 22 }, { device: "tablet", samples: 120, fps: 52, low: 33, mem: 1600, ping: 90, low_gfx_pct: 10 }],
+      areas: [{ area: "CursedEnergy", fps: 38 }, { area: "Breath", fps: 44 }, { area: "Chakra", fps: 64 }, { area: "SummonCrystals", fps: 70 }, { area: "Luck", fps: 82 }] },
+    features: { players: 412, chakraResets: 2210, resetPlayers: 300,
+      menus: [{ menu: "Summoning", players: 380 }, { menu: "UnitInventory", players: 310 }, { menu: "Store", players: 240 }, { menu: "ItemInventory", players: 130 }, { menu: "Stats", players: 60 }, { menu: "Teleport", players: 41 }],
+      banners: [{ banner: "Chakra", runs: 1400, players: 370, units: 210000, avg_secs: 240 }, { banner: "Cursed", runs: 300, players: 120, units: 41000, avg_secs: 310 }, { banner: "Breath", runs: 90, players: 44, units: 9100, avg_secs: 280 }] },
+    sessions: [{ at: new Date(now - 6e4).toISOString(), user_id: 1, secs: 2410, best: 48, paths: 4, reborns: 0, stage: 2, level: 58, total_played: 9100, device: "phone", move_flags: 0, invalid: 0 },
+      { at: new Date(now - 4e5).toISOString(), user_id: 2, secs: 640, best: 23, paths: 1, reborns: 0, stage: 1, level: 31, total_played: 700, device: "pc", move_flags: 3, invalid: 0 },
+      { at: new Date(now - 9e5).toISOString(), user_id: 3, secs: 5400, best: 61, paths: 6, reborns: 1, stage: 3, level: 12, total_played: 31000, device: "pc", move_flags: 0, invalid: 0 }],
+    retention: { cohorts: [...Array(12).keys()].map(i => ({ day: day(11 - i).slice(0, 10), age: 11 - i, size: 20 + (i * 7) % 15, d1: Math.round((20 + (i * 7) % 15) * (0.22 + (i % 3) * 0.03)), d3: Math.round((20 + (i * 7) % 15) * 0.12), d7: Math.round((20 + (i * 7) % 15) * 0.07) })) },
+    heatmap: [].concat(...[1,2,3,4,5,6,7].map(dow => [...Array(24).keys()].map(hour => ({ dow, hour, sessions: Math.max(0, Math.round(10 + 9 * Math.sin((hour - 9) / 3.8) + (dow >= 6 ? 6 : 0))) })))),
+    shape: { length: [0,1,2,3,4,5,6,7].map(b => ({ b, n: [80,110,140,160,120,60,40,12][b] })), gap: [0,1,2,3,4,5].map(b => ({ b, n: [60,90,140,70,30,12][b] })),
+      devices: [{ device: "phone", sessions: 380, avg_secs: 1300 }, { device: "pc", sessions: 280, avg_secs: 2300 }, { device: "tablet", sessions: 30, avg_secs: 1500 }] },
+    growth: [...Array(30).keys()].map(b => ({ b, luck: +(0.8 + b * 0.55 + Math.log(b + 1)).toFixed(1), best: Math.min(70, Math.round(8 + b * 2.1)) })),
+    spend: { payers: 63, repeat: 21, top10Share: 41, firstBuy: [0,1,2,3,4].map(b => ({ b, payers: [9,21,18,10,5][b] })) },
+    storage: { dbBytes: 61e6, eventsBytes: 48e6, rows: 182000, heartbeats45d: 0, limitBytes: 500 * 1048576 },
+    gacha: { units: 260100, shinies: 6, runs: 1790, ranks: [1,2,3,4,5,6,7].map(rank => ({ rank, units: [150000,70000,28000,9000,2600,480,20][rank - 1] })) },
+  };
+}
+
+(async () => {
+  if (DEMO) { start(); return; }
+  if (!sb) { document.getElementById("app").append(el("div", { class: "err", style: "padding:24px", text: "Couldn't load the Supabase library (are you online?)." })); return; }
+  const { data } = await sb.auth.getSession();
+  state.user = data.session && data.session.user && data.session.user.email || null;
+  if (data.session) start(); else showLogin();
+})();
+</script>
+</body>
+</html>
