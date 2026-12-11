@@ -177,6 +177,14 @@
   .scroll::-webkit-scrollbar-track { background: transparent; }
   .scroll::-webkit-scrollbar-thumb { background: rgba(143, 176, 255, 0.35); border-radius: 99px; }
   .empty { color: var(--muted); font-size: 13px; padding: 20px 0; text-align: center; }
+  details.errmsg { white-space: normal; min-width: 220px; }
+  details.errmsg summary { cursor: pointer; list-style: none; font-weight: 600; max-width: 560px; overflow-wrap: anywhere; white-space: normal; }
+  details.errmsg summary::-webkit-details-marker { display: none; }
+  details.errmsg summary::before { content: "▸ "; color: var(--muted); }
+  details.errmsg[open] summary::before { content: "▾ "; }
+  details.errmsg pre { margin: 8px 0 2px; padding: 10px 12px; border-radius: 10px; background: var(--panel-hi); color: var(--ink-2);
+    font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 640px; }
+  .src { color: var(--muted); font: 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
   .rar { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
   .rar i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
   .meter { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.07); overflow: hidden; min-width: 80px; }
@@ -313,6 +321,7 @@ const ICON = {
   money: '<circle cx="12" cy="12" r="8"/><path d="M14.5 9.5c-.4-.9-1.4-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.6 2.5 2 2.5.9 2.5 2-1 2-2.5 2c-1.1 0-2.1-.6-2.5-1.5M12 6.5v1.5M12 16v1.5"/>',
   gameplay: '<path d="M7 9h10a4 4 0 0 1 4 4v1.5a2.5 2.5 0 0 1-4.6 1.4L15 14H9l-1.4 1.9A2.5 2.5 0 0 1 3 14.5V13a4 4 0 0 1 4-4z"/><path d="M8 11v3M6.5 12.5h3M15.5 12h.01M17.5 13.5h.01"/>',
   perf: '<path d="M4 15a8 8 0 1 1 16 0"/><path d="m12 15 4-5"/><path d="M4 19h16"/>',
+  errors: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2h.01"/>',
   sessions: '<path d="M5 6h14M5 12h14M5 18h9"/>',
   player: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/>',
 };
@@ -513,7 +522,8 @@ async function load() {
     rpc("dash_retention", { p_days: Math.max(d, 14), p_tz: TZ }), rpc("dash_heatmap", { p_days: Math.max(d, 7), p_tz: TZ }),
     rpc("dash_session_shape", { p_days: d }), rpc("dash_growth", { p_days: Math.max(d, 7) }), rpc("dash_spend_shape", { p_days: d }), rpc("dash_gacha", { p_days: d })]);
   const storage = await rpc("dash_storage").catch(() => null);
-  state.d = { kpis, live, progress, tutorial, money, perf, features, sessions, retention, heatmap, shape, growth, spend, gacha, storage };
+  const errors = await rpc("dash_errors", { p_days: d }).catch(() => null);
+  state.d = { kpis, live, progress, tutorial, money, perf, features, sessions, retention, heatmap, shape, growth, spend, gacha, storage, errors };
   state.at = new Date();
 }
 
@@ -527,6 +537,7 @@ const PAGES = [
   ["money", "Money", "What sells, from where, and when."],
   ["gameplay", "Gameplay", "Summons, menus and resets: what players actually use."],
   ["perf", "Performance", "Frame rate, memory and ping by device and place."],
+  ["errors", "Errors", "Script errors on the servers and on players' devices, grouped by message. Click a message for its details."],
   ["sessions", "Sessions", "The latest sessions, one line each."],
   ["player", "Player", "One player's story: progress, purchases and sessions."],
 ];
@@ -782,6 +793,41 @@ function pagePerf(D) {
       { horizontal: true, labels: true, name: "FPS", colors: (P.areas || []).slice(0, 12).map(x => n0(x.fps) < 30 ? "#ff5f6d" : n0(x.fps) < 45 ? "#ffb648" : "#3ddc84") })))];
 }
 
+// Release telemetry's error rows (dash_errors): server script errors (no
+// player; the same message at most every 30 min per server) and players'
+// client script errors (5 different ones a session at most)
+function pageErrors(D) {
+  const E = D.errors;
+  if (!E) return [el("div", { class: "card empty", text: "Errors aren't available (the dash_errors function didn't answer)." })];
+  const T = E.totals || {}, S = E.series || [];
+  const msgCell = (r, detail) => el("details", { class: "errmsg" }, el("summary", { text: r.msg || "(no message)" }),
+    el("pre", { text: [r.src ? `Script: ${r.src}` : null, detail, `First seen ${ago(r.first_at)} · last ${ago(r.last_at)}${r.version ? ` · place version ${r.version}` : ""}`].filter(Boolean).join("\n\n") }));
+  const srcCell = (r) => r.src ? el("span", { class: "src", text: r.src.split(".").slice(-2).join(".") }) : "-";
+  const sevPill = (players, n) => el("span", { class: `pill ${players >= 10 || n >= 100 ? "bad" : players >= 3 || n >= 20 ? "warn" : ""}`, text: players != null ? `${fmt(players)} players` : `${fmt(n)}×` });
+  return [
+    el("div", { class: "grid kpis" },
+      glow(kpi("Client errors", fmt(T.client), `${fmt(T.clientKinds)} different · ${fmt(T.players)} players hit one`, undefined, undefined, S.map(x => n0(x.client)), "#ff5f6d"), "t"),
+      kpi("Server errors", fmt(T.server), `${fmt(T.serverKinds)} different`, undefined, undefined, S.map(x => n0(x.server)), "#ffb648"),
+      kpi("Status", n0(T.client) + n0(T.server) === 0 ? "Clean" : n0(T.players) >= 10 ? "Look now" : "Some", n0(T.client) + n0(T.server) === 0 ? "no errors in this period" : "worst first in the tables below", undefined, undefined, null)),
+    el("div", { class: "grid cols-2" },
+      card("Client errors", state.days <= 2 ? "Per hour" : "Per day", areaChart(S.map(x => [x.t, n0(x.client)]), { name: "Client errors", color: "#ff5f6d", fmtX: fmtT })),
+      card("Server errors", state.days <= 2 ? "Per hour" : "Per day", areaChart(S.map(x => [x.t, n0(x.server)]), { name: "Server errors", color: "#ffb648", fmtX: fmtT })),
+      wideCard("Players' errors", "Script errors on players' devices: most players hit first. Each player sends a message once a session.", table([
+        { h: "Message", f: r => msgCell(r, null) },
+        { h: "Players", num: 1, f: r => sevPill(n0(r.players)) },
+        { h: "Times", num: 1, f: r => fmt(r.n) },
+        { h: "Devices", f: r => (r.devices || []).length ? el("span", {}, (r.devices || []).map(d => el("span", { class: "rar", style: "margin-right:8px" }, el("i", { style: `background:${DEVICE_COLORS[d] || "#6b6880"}` }), d))) : "-" },
+        { h: "Script", f: srcCell },
+        { h: "Last seen", f: r => ago(r.last_at) }], E.client, "No client errors in this period.")),
+      wideCard("Server errors", "Script errors on the game servers: most often first. Click one for its trace.", table([
+        { h: "Message", f: r => msgCell(r, r.trace ? `Trace:\n${r.trace}` : null) },
+        { h: "Times", num: 1, f: r => sevPill(null, n0(r.n)) },
+        { h: "Servers", num: 1, f: r => fmt(r.servers) },
+        { h: "Script", f: srcCell },
+        { h: "Last seen", f: r => ago(r.last_at) }], E.server, "No server errors in this period."))),
+  ];
+}
+
 function pageSessions(D) {
   return [wideCard("Latest sessions", "Click a player to see their whole story", table([
     { h: "Ended", f: r => ago(r.at) },
@@ -893,12 +939,12 @@ function demoPlayer() {
       { at: t(50), event: "session_start", data: { gap: 52000 }, tp: 15200 }],
     sessionList: [{ at: t(3), secs: 2410, best: 48, paths: 4, device: "phone", move_flags: 0, invalid: 0 }, { at: t(900), secs: 5100, best: 44, paths: 3, device: "phone", move_flags: 0, invalid: 0 }] };
 }
-const RENDER = { overview: pageOverview, live: pageLive, players: pagePlayers, progress: pageProgress, tutorial: pageTutorial, money: pageMoney, gameplay: pageGameplay, perf: pagePerf, sessions: pageSessions, player: pagePlayer };
+const RENDER = { overview: pageOverview, live: pageLive, players: pagePlayers, progress: pageProgress, tutorial: pageTutorial, money: pageMoney, gameplay: pageGameplay, perf: pagePerf, errors: pageErrors, sessions: pageSessions, player: pagePlayer };
 
 // ─── Shell ──────────────────────────────────────────────────────────────────
 // Each page's headline: the first part in the blue gradient, the rest white
 const TITLES = { overview: ["Game", "at a glance"], live: ["Live", "right now"], players: ["Players", "& who returns"], progress: ["Progress", "& pacing"],
-  tutorial: ["Tutorial", "funnel"], money: ["Money", "& offers"], gameplay: ["Gameplay", "& features"], perf: ["Performance", "by device"],
+  tutorial: ["Tutorial", "funnel"], money: ["Money", "& offers"], gameplay: ["Gameplay", "& features"], perf: ["Performance", "by device"], errors: ["Errors", "& crashes"],
   sessions: ["Latest", "sessions"], player: ["One", "player"] };
 const UI_ICON = {
   home: '<path d="M4 11.5 12 5l8 6.5V20H4z"/><path d="M10 20v-5h4v5"/>',
@@ -1056,6 +1102,13 @@ function demo() {
     growth: [...Array(30).keys()].map(b => ({ b, luck: +(0.8 + b * 0.55 + Math.log(b + 1)).toFixed(1), best: Math.min(70, Math.round(8 + b * 2.1)) })),
     spend: { payers: 63, repeat: 21, top10Share: 41, firstBuy: [0,1,2,3,4].map(b => ({ b, payers: [9,21,18,10,5][b] })) },
     storage: { dbBytes: 61e6, eventsBytes: 48e6, rows: 182000, heartbeats45d: 0, limitBytes: 500 * 1048576 },
+    errors: { totals: { client: 46, server: 9, clientKinds: 3, serverKinds: 2, players: 21 },
+      series: [...Array(7).keys()].map(i => ({ t: day(6 - i), client: [3, 9, 4, 12, 6, 2, 10][i], server: [0, 2, 1, 3, 0, 1, 2][i] })),
+      client: [{ msg: "Players.Example.PlayerScripts.Client.Controllers.StatsController:412: attempt to index nil with 'Frame'", n: 31, players: 14, devices: ["phone", "tablet"], src: "Players.Example.PlayerScripts.Client.Controllers.StatsController", first_at: day(5), last_at: new Date(now - 3e5).toISOString(), version: 412 },
+        { msg: "Players.Example.PlayerScripts.Client.Controllers.SummonController:88: invalid argument #1 to 'pairs'", n: 11, players: 6, devices: ["pc"], src: "Players.Example.PlayerScripts.Client.Controllers.SummonController", first_at: day(3), last_at: day(1), version: 412 },
+        { msg: "Requested module experienced an error while loading", n: 4, players: 1, devices: ["phone"], src: null, first_at: day(2), last_at: day(2), version: 410 }],
+      server: [{ msg: "ServerScriptService.Server.Services.World3Service:343: attempt to perform arithmetic on nil", n: 7, servers: 3, src: "ServerScriptService.Server.Services.World3Service", trace: "ServerScriptService.Server.Services.World3Service:343\nServerScriptService.Server.Services.World3Service:330", first_at: day(4), last_at: day(0), version: 412 },
+        { msg: "HTTP 429 (Too Many Requests)", n: 2, servers: 1, src: "ServerScriptService.Server.Services.LeaderboardService", trace: "", first_at: day(1), last_at: day(1), version: 412 }] },
     gacha: { units: 260100, shinies: 6, runs: 1790, ranks: [1,2,3,4,5,6,7].map(rank => ({ rank, units: [150000,70000,28000,9000,2600,480,20][rank - 1] })) },
   };
 }
